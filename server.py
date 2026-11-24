@@ -52,7 +52,7 @@ AFF_TRIGGERS = False
 # Проверка стафа ГРУППЫ (осмотр других игроков, «Запускаю проверку стафа», сверка перед -сет) выключена (24.11.2026):
 # сделана криво. Свои чс/чколб/+сет/-сет работают как раньше. True — вернуть.
 CHEK_GROUP = False
-AFF_ALWAYS = ("укр", "забв")          # это паладин не снимает — снимаем всегда
+AFF_ALWAYS = ("укр", "забв", "камен")          # это паладин не снимает — снимаем всегда
 PALADIN = "олирон"
 
 IAC, DONT, DO, WONT, WILL, SB, SE, GA = 255, 254, 253, 252, 251, 250, 240, 249
@@ -1281,7 +1281,7 @@ class Mud:
                 self.rage_t = time.time()
                 self.send_raw("ярост х")
         if (NAME.lower() in self.DRUID and (self.cur or {}).get("area") in ZONE_AREAS
-                and time.time() - getattr(self, "look_t", 0) > 2.5):   # каждый раунд смотрим комнату: есть моб — землетрясение
+                and time.time() - getattr(self, "look_t", 0) > 0.5):   # каждый раунд смотрим комнату: есть моб — землетрясение
             self.look_t = time.time()
             self.send_raw("смотреть")
         if NAME.lower() == "тадия" and getattr(self, "regen", None) is not None:
@@ -1410,6 +1410,10 @@ class Mud:
                 self.blind_seen[nm] = time.time()
             if self.aff_ok("слеп"):
                 self.emit("sys", "слепота: " + who[:40] + " — слово света сразу")
+        if clean.strip().startswith("Вы потеряли часть своей жизнен") and "сил" in low:    # УД на мне («жизненой» — опечатка игры): не ждём таблицу
+            self.afflict(NAME, "укр")
+        if re.search(r"жизненн\S* сил\S* вернул", low):    # УД снят: «…жизненная сила вернулась к вам» (точная строка не записана) — цикл осв стоп
+            self.soul_until = 0
         if "прозрел" in low:                              # сняли — больше не долбим слово света
             self.blind_self_t = 0
             for k in list((getattr(self, "blind_seen", {}) or {})):
@@ -1635,6 +1639,8 @@ class Mud:
 
     def aff_ok(self, kind):
         """Можно ли нам снимать этот аффект: УД/забвение — всегда, остальное — только когда нет Олирона."""
+        if kind in AFF_ALWAYS:
+            return True                                   # КП, УД, забвение — всегда, даже при AFF_TRIGGERS = False
         if not AFF_TRIGGERS:
             return False
         if kind in AFF_ALWAYS:
@@ -1690,7 +1696,7 @@ class Mud:
             elif "зорон" in nm.lower():
                 nm = "Зорон"
             if nm.lower() == NAME.lower():                # своё состояние — в первую очередь
-                if AFF_TRIGGERS and self.self_aff.get("Укр"):
+                if self.self_aff.get("Укр"):
                     self.afflict(NAME, "укр")
                     any_ukr = True
                 if (m["cols"].get("Мст") or "").strip().upper() == "Д" \
@@ -1707,10 +1713,10 @@ class Mud:
                         self.afflict(NAME, kind)
                 if (m["cols"].get("Голод") or "").strip().upper() == "Д":
                     self.hunger_fix()
-                if AFF_TRIGGERS and self.self_aff["Забв"]:
+                if self.self_aff["Забв"]:
                     if not getattr(self, "self_obl_armed", False):
                         self.self_obl_armed = True
-                        threading.Timer(3.0, self.self_oblivion_check).start()
+                        threading.Timer(5.0, self.self_oblivion_check).start()
                 else:
                     self.self_obl_armed = False
                     self.oblivion_until = 0
@@ -1899,8 +1905,6 @@ class Mud:
             self.aff_t = {}
         self.aff_t[key] = now
         self.emit("sys", f"аффект: {kind} у {name} — снимаю")
-        self.send_raw("очистить")                        # универсально: очистить + освободить разум
-        self.send_raw("к осв.разу")
         if kind in ("молч", "холд"):
             self.send_raw("очистить")
             self.send_raw("вст")
@@ -2309,6 +2313,8 @@ class Mud:
                 return                                   # в городе землетрясением не бьём (мирных жителей положили)
             if not self.hostile_mobs():
                 return                                   # в клетке нет агро-моба — кастовать не по кому
+            if not tgt and time.time() - getattr(self, "room_t", 0) > 3:
+                return                                   # список мобов устарел и боя нет — ждём свежий «смотреть», в пустоту не кастуем
             if self.group_debuffs():
                 return                                   # пока есть дебафф — сначала снимаем, землетряс не кастуем
             self.send_raw("к землетряс")                  # в бою кастуем каждый раунд, свой кд игра сама держит
