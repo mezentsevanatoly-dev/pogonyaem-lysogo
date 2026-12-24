@@ -3132,6 +3132,8 @@ class Mud:
             vn = str(room["VNUM"])
             moved = bool(self.cur) and self.cur["vnum"] != vn
             self.cur = {"vnum": vn, "area": room.get("AREA", ""), "name": room.get("NAME", ""), "exits": ex}
+            if moved:
+                self.area_xp_relocated(self.cur["area"])
             w = load_world()
             known = w.get(vn)
             if not known or any(known[2].get(k) != v for k, v in ex.items()):
@@ -3747,53 +3749,136 @@ class Mud:
         re.I,
     )
     AREA_XP_GAIN = re.compile(r"^Вы получили ([0-9]+(?:[ \u00a0\u202f][0-9]{3})*) единиц[уы]? опыта\.$", re.I)
-    AREA_XP_REQUEST = re.compile(r'^.+? группе: "!эксп"\s*$', re.I)
-
+    AREA_XP_REQUEST = re.compile(r'^.+? группе: "(?P<live>!)?эксп(?:\s+(?P<zone>[^"]+))?"\s*$', re.I)
     AREA_XP_FINISH = re.compile(r'^.+? группе: "!?зона закончена[.!]?"\s*$', re.I)
+    AREA_XP_RECALL = re.compile(
+        r"^(?:Вы (?:посмотрели на себя и )?произнесли магические слова 'слово возврата'"
+        r"|.+? произн[её]с[а-яё]* магические слова 'массовое слово возврата')", re.I
+    )
+    AREA_XP_ZONE_NAMES = {"пятка": "пятипалая гора", "пятку": "пятипалая гора"}
 
-    def report_area_xp(self):
+    def area_xp_data(self):
+        if not hasattr(self, "area_xp_book"):
+            self.area_xp_book = {"active": None, "runs": []}
+            try:
+                with open(os.path.join(HERE, f"опыт_области_{NAME}.json"), encoding="utf-8") as f:
+                    saved = json.load(f)
+                if isinstance(saved, dict) and isinstance(saved.get("runs"), list):
+                    self.area_xp_book = saved
+                elif isinstance(saved, dict) and isinstance(saved.get("xp"), int):
+                    # Старый формат хранил только один замер и не записывал время.
+                    if saved.get("finished"):
+                        self.area_xp_book["runs"].append(saved)
+                    else:
+                        self.area_xp_book["active"] = saved
+            except (OSError, ValueError):
+                pass
+        return self.area_xp_book
+
+    def save_area_xp(self):
+        path = os.path.join(HERE, f"опыт_области_{NAME}.json")
+        try:
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(self.area_xp_data(), f, ensure_ascii=False, indent=2)
+            os.replace(path + ".tmp", path)
+        except OSError as exc:
+            self.emit("sys", f"Опыт ({NAME}): не удалось сохранить замер: {exc}")
+
+    @staticmethod
+    def area_xp_stamp():
+        return datetime.now().astimezone().isoformat(timespec="seconds")
+
+    def report_area_xp(self, record, empty_message):
         if NAME.lower() != "тадия":
             return
-        if self.area_xp is None:
-            self.emit("sys", "Опыт: замер начнётся при создании области.")
-        else:
-            total = f'{self.area_xp["xp"]:,}'.replace(",", " ")
-            self.send_raw(f"гг ЭКСП={total}")
+        if record is None:
+            self.emit("sys", empty_message)
+            return
+        total = f'{record["xp"]:,}'.replace(",", " ")
+        message = f'гг ЭКСП={total} | {record["zone"]}'
+        started, ended = record.get("started_at"), record.get("ended_at")
+        if started and ended:
+            begin, finish = datetime.fromisoformat(started), datetime.fromisoformat(ended)
+            times = begin.strftime("%d.%m %H:%M:%S") + "–" + finish.strftime(
+                "%H:%M:%S" if begin.date() == finish.date() else "%d.%m %H:%M:%S"
+            )
+            message += " | " + times
+        duration = record.get("elapsed_seconds")
+        if duration is not None:
+            minutes, seconds = divmod(duration, 60)
+            message += f" | {minutes}:{seconds:02d}"
+        rate = record.get("xp_per_minute")
+        if rate is not None:
+            message += " | " + f"{rate:,}".replace(",", " ") + "/мин"
+        if not ended and not record.get("finished"):
+            message += " | текущий замер"
+        self.send_raw(message)
+
+    def finish_area_xp(self, reason, ended=None, announce=True):
+        book = self.area_xp_data()
+        active = book.get("active")
+        if active is None:
+            return
+        ended = ended or self.area_xp_stamp()
+        started = active.get("started_at")
+        elapsed = None if not started else max(
+            0, int((datetime.fromisoformat(ended) - datetime.fromisoformat(started)).total_seconds())
+        )
+        entry = {
+            "zone": active["zone"], "date": (started or ended)[:10], "started_at": started, "ended_at": ended,
+            "elapsed_seconds": elapsed, "xp": active["xp"],
+            "xp_per_minute": round(active["xp"] * 60 / elapsed) if elapsed else None, "reason": reason,
+        }
+        book["runs"].append(entry)
+        book["active"] = None
+        self.area_xp_recall = None
+        self.save_area_xp()
+        if announce:
+            self.report_area_xp(entry, "")
+
+    def area_xp_relocated(self, area):
+        pending = getattr(self, "area_xp_recall", None)
+        if pending is None:
+            return
+        previous, expires = pending
+        if time.monotonic() > expires:
+            self.area_xp_recall = None
+        elif area and norm_line(area) != previous:
+            self.finish_area_xp("рекол")
 
     def track_area_xp(self, line):
         created = self.AREA_CREATED.fullmatch(line)
         gained = self.AREA_XP_GAIN.fullmatch(line)
         report = self.AREA_XP_REQUEST.fullmatch(line)
-        finished = self.AREA_XP_FINISH.fullmatch(line) or line.startswith("Руны охранного свитка вспыхнули")
-        if not NAME or not (created or gained or report or finished):
+        command = self.AREA_XP_FINISH.fullmatch(line)
+        scroll = line.startswith("Руны охранного свитка вспыхнули")
+        recall = self.AREA_XP_RECALL.match(line)
+        if not NAME or not (created or gained or report or command or scroll or recall):
             return
-        path = os.path.join(HERE, f"опыт_области_{NAME}.json")
-        if not hasattr(self, "area_xp"):
-            try:
-                with open(path, encoding="utf-8") as f:
-                    saved = json.load(f)
-                self.area_xp = saved if isinstance(saved, dict) and isinstance(saved.get("xp"), int) else None
-            except (OSError, ValueError):
-                self.area_xp = None
+        book = self.area_xp_data()
         if report:
-            self.report_area_xp()
-            return
-        if created:
-            self.area_xp = {"zone": created[1], "xp": 0, "finished": False}
+            zone = norm_line(report["zone"] or "")
+            zone = self.AREA_XP_ZONE_NAMES.get(zone, zone)
+            latest = next((run for run in reversed(book["runs"])
+                           if not zone or norm_line(run["zone"]) == zone), None)
+            if report["live"] and not zone and book["active"]:
+                latest = book["active"]
+            self.report_area_xp(latest, "Опыт: для этой команды пока нет завершённого замера.")
+        elif created:
+            started = self.area_xp_stamp()
+            self.finish_area_xp("создание следующей области", ended=started, announce=False)
+            book["active"] = {"zone": created[1], "started_at": started, "xp": 0}
+            self.save_area_xp()
             self.emit("sys", f'Опыт ({NAME}): начат замер для области «{created[1]}».')
-        elif self.area_xp is None or self.area_xp.get("finished"):
-            return
-        elif finished:
-            self.area_xp["finished"] = True
-            self.report_area_xp()
-        else:
-            self.area_xp["xp"] += int(re.sub(r"\s", "", gained[1]))
-        try:
-            with open(path + ".tmp", "w", encoding="utf-8") as f:
-                json.dump(self.area_xp, f, ensure_ascii=False)
-            os.replace(path + ".tmp", path)
-        except OSError as e:
-            self.emit("sys", f"Опыт ({NAME}): не удалось сохранить замер: {e}")
+        elif command or scroll:
+            self.finish_area_xp("команда группы" if command else "охранный свиток")
+        elif gained and book["active"]:
+            book["active"]["xp"] += int(re.sub(r"\s", "", gained[1]))
+            self.save_area_xp()
+        elif recall and book["active"]:
+            current = norm_line((self.cur or {}).get("area", ""))
+            if current and current == norm_line(book["active"]["zone"]):
+                self.area_xp_recall = (current, time.monotonic() + 8)
 
     def obl_file(self, zone):
         return os.path.join(HERE, "область_%s.txt" % (zone or "зона"))
@@ -4683,6 +4768,8 @@ class H(BaseHTTPRequestHandler):
                 self._json(gag_list())
             elif u.path == "/api/profile":
                 self._json(MUD.profile.summary() if MUD.profile else {})
+            elif u.path == "/api/alias-buttons":
+                self._json({"profile": NAME, "buttons": load_alias_buttons(NAME)})
             elif u.path == "/api/triggers":
                 if MUD.profile and "on" in q:      # без on — только прочитать (раньше выключало триггеры)
                     MUD.profile.enabled = q.get("on") == "1"
@@ -4774,6 +4861,13 @@ class H(BaseHTTPRequestHandler):
                 MUD.send_user(body); self._send(200, "ok")
             elif self.path == "/password":
                 MUD.send_password(body, save=q.get("save") == "1"); self._send(200, "ok")
+            elif self.path in ("/api/alias-buttons", "/api/alias-buttons/run"):
+                origins = {f"http://{host}:{WEB_PORT}" for host in ("localhost", "127.0.0.1")}
+                if (self.headers.get_content_type() != "application/json"
+                        or self.headers.get("Origin") not in origins):
+                    self._send(403, "Только из открытого клиента")
+                else:
+                    self._json(update_alias_buttons(json.loads(body), run=self.path.endswith("/run")))
             elif self.path == "/api/account":
                 origins = {f"http://{host}:{WEB_PORT}" for host in ("localhost", "127.0.0.1")}
                 if (self.headers.get_content_type() != "application/json"
@@ -4932,6 +5026,74 @@ SET_SECRET = re.compile(r"парол|password|passw|\bpass\b|#con\b", re.I)
 
 def profile_path(name):
     return os.path.join(HERE, f"профиль_{name}.txt")
+
+
+def alias_buttons_path(name):
+    return os.path.join(HERE, f"кнопки_{name}.json")
+
+
+def load_alias_buttons(name):
+    if not name:
+        return []
+    try:
+        with open(alias_buttons_path(name), encoding="utf-8") as f:
+            return validate_alias_buttons(json.load(f))
+    except (OSError, ValueError):
+        return []
+
+
+def validate_alias_buttons(buttons):
+    if not isinstance(buttons, list) or len(buttons) > 64:
+        raise ValueError("В одном профиле можно сохранить до 64 кнопок.")
+    seen = set()
+    validated = []
+    for item in buttons:
+        if not isinstance(item, dict):
+            raise ValueError("Неверная настройка кнопки.")
+        alias, label = item.get("alias"), item.get("label")
+        if not isinstance(alias, str) or not re.fullmatch(r"[^\s;{}]{1,80}", alias):
+            raise ValueError("Выберите алиас для кнопки.")
+        if not isinstance(label, str) or not label.strip() or len(label) > 60:
+            raise ValueError("Название кнопки должно содержать от 1 до 60 символов.")
+        if alias in seen:
+            raise ValueError("У этого алиаса уже есть кнопка.")
+        seen.add(alias)
+        values = {}
+        for key, low, high in (("x", 0, 1), ("y", 0, 1), ("scale", .7, 2)):
+            value = item.get(key)
+            if type(value) not in (int, float) or not low <= value <= high:
+                raise ValueError("Неверный размер или положение кнопки.")
+            values[key] = value
+        validated.append({"alias": alias, "label": label.strip(), **values})
+    return validated
+
+
+def update_alias_buttons(data, run=False):
+    name, mud = NAME, MUD
+    if not isinstance(data, dict) or not name or data.get("profile") != name or not mud.profile:
+        return {"ok": False, "error": "Выберите профиль ещё раз."}
+    if run:
+        alias = data.get("alias")
+        if not isinstance(alias, str) or alias not in mud.profile.aliases:
+            return {"ok": False, "error": "Этот алиас больше не задан в профиле."}
+        if not mud.connected or mud.state != "game":
+            return {"ok": False, "error": "Сначала подключитесь к игре."}
+        mud.send_user(alias)
+        return {"ok": True}
+    try:
+        buttons = validate_alias_buttons(data.get("buttons"))
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=HERE, delete=False) as f:
+            temp = f.name
+            json.dump(buttons, f, ensure_ascii=False, indent=2)
+        try:
+            os.replace(temp, alias_buttons_path(name))
+        finally:
+            if os.path.exists(temp):
+                os.unlink(temp)
+        return {"ok": True, "buttons": buttons}
+    except (OSError, ValueError) as exc:
+        return {"ok": False, "error": str(exc)}
 
 
 def account_file(name=None):

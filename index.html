@@ -113,10 +113,50 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1p
 #alert{position:fixed;left:50%;top:60px;transform:translateX(-50%);background:var(--bad);color:#fff;padding:8px 16px;border-radius:8px;display:none;z-index:5;font-weight:600}
 @media(max-width:1000px){body{overflow:auto;display:block}main{overflow:visible}.win{position:static!important;width:auto!important;height:auto!important;resize:none;margin:6px}
  #w-con{height:60vh!important}#w-map{height:420px!important}#w-tabs{height:300px!important}}
+#aliasOverlay,#aliasButtons{position:absolute;inset:0;pointer-events:none}
+#aliasOverlay{z-index:2147483200}
+.alias-shortcut{position:absolute;pointer-events:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+ max-width:100%;font-weight:600;font-size:calc(13px * var(--alias-scale));padding:calc(4px * var(--alias-scale)) calc(9px * var(--alias-scale));
+ background:var(--panel2);border-color:var(--acc);box-shadow:0 2px 7px #0009}
+#aliasOverlay.arranging .alias-shortcut{cursor:grab;touch-action:none;outline:1px dashed var(--acc);outline-offset:2px}
+#aliasOverlay.arranging .alias-shortcut:active{cursor:grabbing}
+#aliasLayoutDone{position:absolute;top:6px;left:50%;transform:translateX(-50%);pointer-events:auto;background:var(--panel)}
+#aliasButtonDialog{color:var(--fg);background:var(--panel);border:1px solid var(--brd);border-radius:10px;
+ width:min(500px,92vw);max-height:85vh;overflow:auto;padding:18px}
+#aliasButtonDialog::backdrop{background:#0f1115cc}
+#aliasButtonDialog h3{margin:0}
+#aliasButtonDialog p{margin:5px 0 10px;color:var(--mut)}
+#aliasButtonForm{display:grid;gap:8px}
+#aliasButtonForm label{display:grid;gap:3px}
+#aliasButtonList{display:grid;gap:4px;margin:10px 0}
+.alias-editor-row{display:flex;gap:6px;align-items:center}
+.alias-editor-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.alias-editor-row button{font-size:12px}
+.alias-editor-actions{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+#aliasButtonDialog #aliasButtonError{color:var(--bad);min-height:1.4em}
 </style>
 </head>
 <body>
 <div id="pick"><div><h2>Погоняем лысого</h2><p>Выберите профиль</p><div id="pickl"></div><button id="newp0">+ Новый профиль</button></div></div>
+<dialog id="aliasButtonDialog" aria-labelledby="aliasButtonTitle">
+ <h3 id="aliasButtonTitle">Кнопки алиасов</h3>
+ <p>В режиме расстановки кнопки можно перетаскивать. В обычном режиме нажатие выполняет алиас.</p>
+ <div id="aliasButtonList"></div>
+ <form id="aliasButtonForm">
+  <label>Алиас <select id="aliasButtonChoice" required></select></label>
+  <label>Название кнопки <input id="aliasButtonLabel" maxlength="60" required></label>
+  <label>Масштаб <input id="aliasButtonScale" type="range" min="70" max="200" step="5" value="100"><output id="aliasButtonScaleValue">100%</output></label>
+  <p id="aliasButtonError" role="alert"></p>
+  <div class="alias-editor-actions">
+   <button id="aliasButtonNew" type="button">Новая кнопка</button>
+   <button id="aliasButtonSave" type="submit">Добавить</button>
+  </div>
+  <div class="alias-editor-actions">
+   <button id="aliasButtonArrange" type="button">Расставить кнопки</button>
+   <button id="aliasButtonClose" type="button">Закрыть</button>
+  </div>
+ </form>
+</dialog>
 <dialog id="accountDialog" aria-labelledby="accountTitle">
  <form id="accountForm">
   <h3 id="accountTitle">Данные для входа</h3>
@@ -146,7 +186,7 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1p
   <label style="font-size:12px;color:var(--mut)" title="незнакомых мобов (нет в базе) осматривать самому и записывать карточку"><input type="checkbox" id="al"> автоосмотр</label>
   <label style="font-size:12px;color:var(--mut)" title="показать загаганные и схлопнутые строки"><input type="checkbox" id="sg"> скрытое</label>
   <div id="opt" style="margin-left:auto;position:relative"><button id="optb">Опции ▾</button>
-    <div id="optm"><button data-w="w-chat">💬 Сообщения</button><button data-w="w-chk">✅ Проверки</button><button data-w="w-nav">🧭 Движение</button><button data-w="w-mm">Миникарта</button><button data-w="w-room">Комната и моб</button><button data-w="w-map">Карта зоны</button><button data-t="grp">👥 Группа</button><hr><button data-t="mobs">Мобы зоны</button><button data-t="walks">Спидволки</button><button data-t="rn">Заметки к клеткам</button><button data-t="prof">Алиасы и триггеры</button><button data-t="hot">Хоткеи</button><hr><button id="lay">⟲ Окна по умолчанию</button></div></div>
+    <div id="optm"><button data-w="w-chat">💬 Сообщения</button><button data-w="w-chk">✅ Проверки</button><button data-w="w-nav">🧭 Движение</button><button data-w="w-mm">Миникарта</button><button data-w="w-room">Комната и моб</button><button data-w="w-map">Карта зоны</button><button data-t="grp">👥 Группа</button><hr><button data-t="mobs">Мобы зоны</button><button data-t="walks">Спидволки</button><button data-t="rn">Заметки к клеткам</button><button data-t="prof">Алиасы и триггеры</button><button id="openAliasButtons" type="button">Кнопки алиасов</button><button data-t="hot">Хоткеи</button><hr><button id="lay">⟲ Окна по умолчанию</button></div></div>
   <button id="rst" title="Закрыть клиента, открыть заново с этим же профилем и войти в игру">⟳ Перезапуск</button>
   <button id="btn" title="F12">Подключиться</button>
   <button id="accountOpen" type="button" title="Изменить логин и пароль профиля">Данные входа</button>
@@ -154,6 +194,7 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1p
   <output id="updateStatus" role="status" hidden></output>
 </header>
 <main id="desk">
+  <div id="aliasOverlay"><div id="aliasButtons"></div><button id="aliasLayoutDone" type="button" hidden>Готово</button></div>
   <section class="win" id="w-con"><div class="wt">Игра</div>
     <div class="conw"><div id="out"></div><div id="live" title="последние строки (вы прокрутили вверх)"></div></div>
     <form id="f"><input id="cmd" autocomplete="off" placeholder="команда (; — несколько, ↑↓ — история)"><label id="pwsave" title="пароль сохранится открытым текстом в аккаунт_&lt;имя&gt;.txt, дальше вход автоматический"><input type="checkbox" id="pwsv"> запомнить</label></form>
@@ -223,14 +264,14 @@ function showLive(){if(atBottom()){live.style.display='none';return}live.style.d
  vis.reverse().forEach(n=>live.appendChild(n.cloneNode(true)));live.scrollTop=live.scrollHeight}
 out.addEventListener('scroll',showLive);
 // Esc — закрыть буфер прокрутки (вниз к последним строкам); клик в любом месте окна — курсор в строку ввода
-addEventListener('keydown',e=>{if(e.key!=='Escape'||$('accountDialog').open)return;const t=e.target;
+addEventListener('keydown',e=>{if(e.key!=='Escape'||$('accountDialog').open||$('aliasButtonDialog').open)return;const t=e.target;
  if(t!==cmd&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'))return;          // в полях закладок Esc свой
  // первый Esc закрывает буфер прокрутки, второй (буфер уже закрыт) очищает строку ввода
  if(!atBottom()){out.scrollTop=out.scrollHeight;showLive()}
  else if(cmd.type!=='password'){cmd.value='';histReset()}
  cmd.focus()});
 // pointerup в фазе перехвата: срабатывает и после перетаскивания окон (там pointerdown гасит mouseup) и на карте
-addEventListener('pointerup',e=>{const t=e.target;if(!t.closest||t.closest('input,textarea,select,button,label,a,#optm,#tip,#pick,#npd,#accountDialog,[data-close]'))return;
+addEventListener('pointerup',e=>{const t=e.target;if(!t.closest||t.closest('input,textarea,select,button,label,a,#optm,#tip,#pick,#npd,#accountDialog,#aliasButtonDialog,[data-close]'))return;
  setTimeout(()=>{const s=getSelection();if(!s||String(s).length===0)cmd.focus({preventScroll:true})},0)},true);
 // окно приложения снова стало активным (переключились между двумя окнами) — курсор в строку ввода
 addEventListener('focus',()=>{const a=document.activeElement;if(!a||a===document.body)cmd.focus({preventScroll:true})});
@@ -857,6 +898,162 @@ $('chgame').onchange=e=>{try{localStorage.setItem('chgame',e.target.checked?'1':
 const setHM=()=>{try{localStorage.setItem('hidemap',$('hm').checked?'1':'0')}catch(x){}fetch('/api/hidemap?on='+($('hm').checked?1:0))};
 $('hm').onchange=setHM;setHM();
 applyLayout();
+let aliasDeck={profile:'',buttons:[]}, aliasChoices=[], aliasEditing=-1, aliasArranging=false;
+const aliasOverlay=$('aliasOverlay'), aliasButtons=$('aliasButtons'), aliasDialog=$('aliasButtonDialog');
+function aliasAction(route,data){
+ return j(route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+}
+function placeAliasButton(element,x,y){
+ element.style.left=x*Math.max(0,aliasOverlay.clientWidth-element.offsetWidth)+'px';
+ element.style.top=y*Math.max(0,aliasOverlay.clientHeight-element.offsetHeight)+'px';
+}
+function positionAliasButtons(){
+ aliasDeck.buttons.forEach((item,index)=>{
+  const el=aliasButtons.children[index];
+  if(el)placeAliasButton(el,item.x,item.y);
+ });
+}
+function renderAliasButtons(){
+ aliasButtons.replaceChildren();
+ aliasDeck.buttons.forEach((item,index)=>{
+  const button=document.createElement('button');
+  button.type='button';
+  button.className='alias-shortcut';
+  button.textContent=item.label;
+  button.title=item.alias;
+  button.style.setProperty('--alias-scale',item.scale);
+  button.onclick=async()=>{
+   if(aliasArranging)return;
+   try{
+    const result=await aliasAction('/api/alias-buttons/run',{profile:aliasDeck.profile,alias:item.alias});
+    if(!result.ok)note(result.error,'sys');
+   }catch{note('Не удалось выполнить алиас.','sys')}
+  };
+  button.onpointerdown=e=>{
+   if(!aliasArranging||e.button!==0)return;
+   e.preventDefault();
+   button.setPointerCapture(e.pointerId);
+   const fromX=e.clientX,fromY=e.clientY;
+   const maxX=Math.max(0,aliasOverlay.clientWidth-button.offsetWidth),maxY=Math.max(0,aliasOverlay.clientHeight-button.offsetHeight);
+   let x=item.x,y=item.y;
+   const move=event=>{
+    if(maxX)x=Math.min(1,Math.max(0,item.x+(event.clientX-fromX)/maxX));
+    if(maxY)y=Math.min(1,Math.max(0,item.y+(event.clientY-fromY)/maxY));
+    placeAliasButton(button,x,y);
+   };
+   const end=async event=>{
+    button.removeEventListener('pointermove',move);
+    button.removeEventListener('pointerup',end);
+    button.removeEventListener('pointercancel',end);
+    if(event.type==='pointercancel'||(x===item.x&&y===item.y)){placeAliasButton(button,item.x,item.y);return}
+    const next=aliasDeck.buttons.map((entry,i)=>i===index?{...entry,x,y}:entry);
+    try{await saveAliasButtons(next)}
+    catch(error){placeAliasButton(button,item.x,item.y);note(error.message,'sys')}
+   };
+   button.addEventListener('pointermove',move);
+   button.addEventListener('pointerup',end);
+   button.addEventListener('pointercancel',end);
+  };
+  aliasButtons.appendChild(button);
+ });
+ positionAliasButtons();
+}
+async function loadAliasButtons(){
+ aliasDeck=await j('/api/alias-buttons');
+ renderAliasButtons();
+}
+async function saveAliasButtons(buttons){
+ const profile=aliasDeck.profile;
+ const result=await aliasAction('/api/alias-buttons',{profile,buttons});
+ if(!result.ok)throw new Error(result.error);
+ if(aliasDeck.profile===profile){aliasDeck.buttons=result.buttons;renderAliasButtons()}
+}
+function arrangeAliasButtons(on){
+ aliasArranging=on;
+ aliasOverlay.classList.toggle('arranging',on);
+ $('aliasLayoutDone').hidden=!on;
+}
+function editAliasButton(index){
+ aliasEditing=index;
+ const item=aliasDeck.buttons[index];
+ const select=$('aliasButtonChoice');
+ select.replaceChildren();
+ const placeholder=new Option('Выберите алиас','',!item,!item);
+ placeholder.disabled=true;
+ select.appendChild(placeholder);
+ const used=new Set(aliasDeck.buttons.filter((_,i)=>i!==index).map(button=>button.alias));
+ for(const alias of aliasChoices)if(!used.has(alias))select.add(new Option(alias,alias));
+ if(item&&!aliasChoices.includes(item.alias))select.add(new Option(item.alias+' (нет в профиле)',item.alias));
+ select.value=item?.alias||'';
+ $('aliasButtonLabel').value=item?.label||'';
+ $('aliasButtonScale').value=Math.round((item?.scale||1)*100);
+ $('aliasButtonScaleValue').textContent=$('aliasButtonScale').value+'%';
+ $('aliasButtonSave').textContent=item?'Сохранить':'Добавить';
+ $('aliasButtonError').textContent='';
+}
+function refreshAliasButtonEditor(){
+ const list=$('aliasButtonList');
+ list.replaceChildren();
+ aliasDeck.buttons.forEach((item,index)=>{
+  const row=document.createElement('div');
+  row.className='alias-editor-row';
+  const label=document.createElement('span');
+  label.textContent=item.label+'  ·  '+item.alias;
+  const edit=document.createElement('button'), remove=document.createElement('button');
+  edit.type=remove.type='button';
+  edit.textContent='Изменить';remove.textContent='Удалить';
+  edit.onclick=()=>editAliasButton(index);
+  remove.onclick=async()=>{
+   try{
+    await saveAliasButtons(aliasDeck.buttons.filter((_,i)=>i!==index));
+    refreshAliasButtonEditor();
+    editAliasButton(-1);
+   }catch(error){$('aliasButtonError').textContent=error.message}
+  };
+  row.append(label,edit,remove);list.appendChild(row);
+ });
+ $('aliasButtonArrange').disabled=!aliasDeck.buttons.length;
+}
+$('aliasButtonChoice').onchange=()=>{
+ if(!$('aliasButtonLabel').value.trim())$('aliasButtonLabel').value=$('aliasButtonChoice').value;
+};
+$('aliasButtonScale').oninput=()=>{$('aliasButtonScaleValue').textContent=$('aliasButtonScale').value+'%'};
+$('aliasButtonNew').onclick=()=>editAliasButton(-1);
+$('aliasButtonClose').onclick=()=>aliasDialog.close();
+$('aliasLayoutDone').onclick=()=>arrangeAliasButtons(false);
+$('aliasButtonArrange').onclick=()=>{aliasDialog.close();arrangeAliasButtons(true)};
+$('openAliasButtons').onclick=async()=>{
+ try{
+  await loadAliasButtons();
+  if(!aliasDeck.profile){note('Выберите профиль для кнопок алиасов.','sys');return}
+  const profile=await j('/api/profile');
+  aliasChoices=(profile.aliases||[]).map(alias=>alias.name).sort((a,b)=>a.localeCompare(b,'ru'));
+  arrangeAliasButtons(false);
+  refreshAliasButtonEditor();
+  editAliasButton(-1);
+  if(!aliasChoices.length)$('aliasButtonError').textContent='Сначала добавьте алиас в «Алиасы и триггеры».';
+  aliasDialog.showModal();
+ }catch{note('Не удалось открыть кнопки алиасов. При необходимости перезапустите клиент.','sys')}
+};
+$('aliasButtonForm').onsubmit=async event=>{
+ event.preventDefault();
+ const save=$('aliasButtonSave'), index=aliasEditing, items=[...aliasDeck.buttons];
+ const old=items[index], count=items.length;
+ const item={alias:$('aliasButtonChoice').value,label:$('aliasButtonLabel').value.trim(),
+  scale:Number($('aliasButtonScale').value)/100,x:old?.x??.5+(count%4)*.12,
+  y:old?.y??Math.min(.9,.06+Math.floor(count/4)*.09)};
+ if(index<0)items.push(item);
+ else items[index]=item;
+ save.disabled=true;
+ try{
+  await saveAliasButtons(items);
+  refreshAliasButtonEditor();
+  editAliasButton(index<0?items.length-1:index);
+ }catch(error){$('aliasButtonError').textContent=error.message}
+ finally{save.disabled=false}
+};
+new ResizeObserver(positionAliasButtons).observe(aliasOverlay);
+loadAliasButtons().catch(()=>{});
 
 // ================= поток событий =================
 const es=new EventSource('/events');
