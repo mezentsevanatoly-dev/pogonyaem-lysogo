@@ -11,6 +11,7 @@
 !/CHANGELOG.md
 !/LICENSE
 !/VERSION
+!/обновить.py
 
 # данные клиента: карта и мобы (game.db), известные строки, клетки зон и ДТ (читает server.py)
 !/data/

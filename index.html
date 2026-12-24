@@ -33,10 +33,23 @@ section{background:var(--panel);border:1px solid var(--brd);border-radius:8px;di
 .wopt{display:flex;gap:3px;align-items:center;cursor:default;color:var(--mut)}.wopt input{padding:0;margin:0}
 #chat,#chk{padding:4px 8px;font-size:13px;gap:1px}#chk .cl{line-height:1.35;word-break:break-word}#chk .ts{color:#4b5262;font-size:11px;margin-right:5px}#chk .bad{color:#ff7b72}#chk .ok{color:#7ee787}
 #chat .cl{line-height:1.35;word-break:break-word}#chat .ts{color:#4b5262;font-size:11px;margin-right:5px}#chat .ch{font-weight:600;margin-right:5px}
-#navb{align-items:center;justify-content:center;padding:6px;overflow:hidden}
-#compass[data-mode=row],#compass[data-mode=col]{display:flex;width:100%;height:100%;flex:1;min-height:0}
-#compass[data-mode=row]{flex-direction:row}#compass[data-mode=col]{flex-direction:column}
-#compass[data-mode=row] button,#compass[data-mode=col] button{flex:1;aspect-ratio:auto;min-width:0;min-height:0}#compass .dg{outline:2px dashed var(--acc)}
+#desk{isolation:isolate}
+#w-nav{width:156px!important;height:auto!important;max-width:100%}
+#w-nav.nav-pinned{z-index:2147483000!important}
+#w-nav .wtr{gap:5px}
+#navPin{font-size:11px;padding:0 3px}
+#navPin[aria-pressed="true"]{border-color:var(--acc);background:var(--panel2)}
+#navb{padding:4px;overflow:visible}
+#navLabels{font-size:10px;padding:0 3px;white-space:nowrap}
+#compass[data-arrows="1"] button:not(:last-child){font-size:15px;line-height:1}
+#compass{display:grid;grid-template-columns:1fr 1.35fr 1fr 1fr;gap:3px;
+ grid-template-areas:". north . up" "west enter east ." ". south . down"}
+#compass [data-dir="N"]{grid-area:north}#compass [data-dir="S"]{grid-area:south}
+#compass [data-dir="W"]{grid-area:west}#compass [data-dir="E"]{grid-area:east}
+#compass [data-dir="U"]{grid-area:up}#compass [data-dir="D"]{grid-area:down}
+#compass [data-dir="enter"]{grid-area:enter;font-size:11px}
+#compass button{padding:3px 5px;min-height:24px;font-size:12px}
+#compass button:disabled{opacity:.35;cursor:default}
 .wt{cursor:grab}
 .wt{display:flex;align-items:center;gap:6px;cursor:move;font-size:11px;padding:2px 8px;background:var(--panel2);color:var(--mut);user-select:none;border-bottom:1px solid var(--brd);flex:none}
 .win.drag{opacity:.85;outline:2px solid var(--acc)}
@@ -54,12 +67,17 @@ section{background:var(--panel);border:1px solid var(--brd);border-radius:8px;di
 #out,#live{overflow-y:auto;padding:4px 10px;white-space:pre-wrap;word-break:break-word;font:13px/1.35 Consolas,"Cascadia Mono",monospace}
 #out{flex:1}
 #live{display:none;position:absolute;left:0;right:0;bottom:0;max-height:38%;background:#0b0d11;border-top:2px solid var(--acc);overflow:hidden}
-.ln{min-height:1.35em}.ln .ts{color:#4b5262;font-size:11px;margin-right:6px;user-select:none}
+.ln{min-height:1.35em}.ln .ts{color:#4b5262;font-size:11px;user-select:text}
 .ln.g{display:none}body.showg .ln.g{display:block;opacity:.35}
 .ln .rep{color:var(--warn);font-size:11px;margin-left:6px}
 .echo{color:#d7c56b}.sys{color:var(--acc);font-style:italic}
 form{display:flex;gap:8px;padding:8px;border-top:1px solid var(--brd)}
 #pwsave{display:none;font-size:12px;color:var(--mut);white-space:nowrap;align-items:center;gap:4px}#cmd.pw~#pwsave{display:inline-flex}
+#accountDialog{background:var(--panel);color:var(--fg);border:1px solid var(--brd);border-radius:10px;padding:20px 24px;width:min(360px,85vw)}
+#accountDialog::backdrop{background:#0f1115cc}
+#accountForm{display:grid;gap:10px}#accountForm h3,#accountError{margin:0}
+#accountForm label{display:grid;gap:4px}#accountForm label[hidden]{display:none}#accountForm .row{display:flex;gap:8px;justify-content:flex-end}
+#accountError{color:#ff9b89}#accountHint{color:var(--mut)}
 #npd{position:fixed;inset:0;z-index:110;background:#0f1115ee;display:none;align-items:center;justify-content:center}#npd.on{display:flex}
 #npd>div{background:var(--panel);border:1px solid var(--brd);border-radius:10px;padding:20px 24px;width:340px;display:flex;flex-direction:column;gap:10px}
 #npd h3{margin:0;color:var(--acc)}#npd label{display:flex;gap:6px;align-items:center}#npd .row{display:flex;gap:8px;justify-content:flex-end}#npd small{color:var(--mut)}
@@ -68,14 +86,15 @@ form{display:flex;gap:8px;padding:8px;border-top:1px solid var(--brd)}
 #mmb{padding:6px;align-items:center;gap:6px;overflow:hidden}
 .mmwrap{flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center}
 #mmc{display:block}
-#compass{flex:none;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;width:min(92%,var(--cw,220px))}#compass button{padding:0;aspect-ratio:1.6;font-size:var(--cf,13px)}#compass button:disabled{opacity:.25;cursor:default;border-color:var(--brd)}
-#roomp{padding:8px 10px;display:block}
-#roomp h3{margin:0 0 2px;font-size:15px;color:#7fd3e6}#roomp .vn{color:var(--mut);font-size:12px}
-#roomp .desc{color:var(--mut);font-size:13px;margin:4px 0;cursor:pointer}#roomp .desc.short{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.li{display:flex;gap:6px;align-items:center;padding:2px 0;font-size:13px}.li span{flex:1}.li button{padding:1px 7px;font-size:12px}
+#roomp{padding:4px 8px;display:block}
+#rl{width:100%;border-collapse:collapse;font-size:13px;text-align:left}
+#rl th,#rl td{padding:3px 6px;border-bottom:1px solid var(--brd)}
+#rl th{color:var(--mut);font-weight:500}
+#rl th:not(:first-child),#rl td:not(:first-child){text-align:center;white-space:nowrap}
+#rl .mob-indicator{font-size:12px}#rl .mob-on{color:#7ee787}#rl .mob-off{color:#626b7a}
+#rl .mob-control-name{color:#7aa7ff}#rl .mob-lag-name{color:#63e6df}
 .it{color:#e8cf6a}.mb{color:#d58ae8}
-#card{border-top:1px solid var(--brd);margin-top:6px;padding-top:6px;font-size:13px;display:none}
-#card b{font-size:14px}.tag{display:inline-block;background:var(--panel2);border:1px solid var(--brd);border-radius:10px;padding:0 7px;margin:2px 3px 0 0;font-size:12px}
+.tag{display:inline-block;background:var(--panel2);border:1px solid var(--brd);border-radius:10px;padding:0 7px;margin:2px 3px 0 0;font-size:12px}
 .mini{display:flex;gap:8px;align-items:center}.mini .track{flex:1}
 /* карта зоны */
 .mtop{display:flex;gap:8px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--brd);flex-wrap:wrap}
@@ -98,6 +117,17 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1p
 </head>
 <body>
 <div id="pick"><div><h2>Погоняем лысого</h2><p>Выберите профиль</p><div id="pickl"></div><button id="newp0">+ Новый профиль</button></div></div>
+<dialog id="accountDialog" aria-labelledby="accountTitle">
+ <form id="accountForm">
+  <h3 id="accountTitle">Данные для входа</h3>
+  <label>Логин <input id="accountUser" autocomplete="username" maxlength="256" required></label>
+  <label>Пароль <input id="accountPassword" type="password" autocomplete="current-password" maxlength="256" required></label>
+  <label id="accountCharacterRow" hidden>Игровое имя паладина <input id="accountCharacter" maxlength="32"></label>
+  <small id="accountHint">Данные сохранятся для этого профиля на вашем компьютере.</small>
+  <p id="accountError" role="alert"></p>
+  <div class="row"><button type="button" id="accountCancel">Отмена</button><button id="accountSave" type="submit">Сохранить и войти</button></div>
+ </form>
+</dialog>
 <div id="npd"><div><h3>Новый профиль</h3>
  <input id="npn" placeholder="имя персонажа" maxlength="32" autocomplete="off">
  <label><input type="radio" name="npm" value="clean" checked> Чистый (без алиасов и триггеров)</label>
@@ -119,6 +149,7 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1p
     <div id="optm"><button data-w="w-chat">💬 Сообщения</button><button data-w="w-chk">✅ Проверки</button><button data-w="w-nav">🧭 Движение</button><button data-w="w-mm">Миникарта</button><button data-w="w-room">Комната и моб</button><button data-w="w-map">Карта зоны</button><button data-t="grp">👥 Группа</button><hr><button data-t="mobs">Мобы зоны</button><button data-t="walks">Спидволки</button><button data-t="rn">Заметки к клеткам</button><button data-t="prof">Алиасы и триггеры</button><button data-t="hot">Хоткеи</button><hr><button id="lay">⟲ Окна по умолчанию</button></div></div>
   <button id="rst" title="Закрыть клиента, открыть заново с этим же профилем и войти в игру">⟳ Перезапуск</button>
   <button id="btn" title="F12">Подключиться</button>
+  <button id="accountOpen" type="button" title="Изменить логин и пароль профиля">Данные входа</button>
 </header>
 <main id="desk">
   <section class="win" id="w-con"><div class="wt">Игра</div>
@@ -126,11 +157,10 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1p
     <form id="f"><input id="cmd" autocomplete="off" placeholder="команда (; — несколько, ↑↓ — история)"><label id="pwsave" title="пароль сохранится открытым текстом в аккаунт_&lt;имя&gt;.txt, дальше вход автоматический"><input type="checkbox" id="pwsv"> запомнить</label></form>
   </section>
   <section class="win" id="w-mm"><div class="wt"><span>Миникарта</span><label class="wopt" title="карта, которую игра печатает при «реж карт да», показывается только здесь, а не в окне игры"><input type="checkbox" id="hm" checked> не в игре</label><span class="wx" data-close="w-mm" title="закрыть">✕</span></div><div class="wbody" id="mmb"><div class="mmwrap" id="mmw"><canvas id="mmc" width="260" height="190"></canvas></div></div></section>
-  <section class="win" id="w-nav"><div class="wt"><span>Движение</span><span class="wm" id="navm" title="расположение кнопок: крест → в строку → в столбец. В строке и столбце кнопки можно перетаскивать, меняя порядок">▦</span><span class="wx" data-close="w-nav" title="закрыть">✕</span></div><div class="wbody" id="navb"><div id="compass" data-mode="cross"></div></div></section>
+  <section class="win" id="w-nav"><div class="wt"><span>Движение</span><button type="button" class="wm" id="navLabels" aria-label="Текст на кнопках движения" aria-pressed="false" title="Стрелки или текст на кнопках">Текст</button><button type="button" id="navPin" class="wm" aria-label="Закрепить поверх панелей" aria-pressed="true" title="Закрепить поверх панелей">📌</button><span class="wx" data-close="w-nav" title="закрыть">✕</span></div><div class="wbody" id="navb"><div id="compass"></div></div></section>
   <section class="win" id="w-chat"><div class="wt"><span>Сообщения</span><label class="wopt" title="оставлять сообщения клана, союза и группы и в окне игры"><input type="checkbox" id="chgame"> и в игре</label><span class="wm" id="chclr" title="очистить окно">🗑</span><span class="wx" data-close="w-chat" title="закрыть">✕</span></div><div class="wbody" id="chat"></div></section>
   <section class="win" id="w-chk"><div class="wt"><span>Проверки</span><span class="wm" id="chkclr" title="очистить окно">🗑</span><span class="wx" data-close="w-chk" title="закрыть">✕</span></div><div class="wbody" id="chk"></div></section>
-  <section class="win" id="w-room"><div class="wt"><span>Комната и моб</span><span class="wx" data-close="w-room" title="закрыть">✕</span></div><div class="wbody" id="roomp"><h3 id="rn">—</h3><div class="vn" id="rv"></div><div class="desc short" id="rd" title="нажмите, чтобы развернуть"></div>
-        <div id="rl"></div><div id="card"></div></div></section>
+  <section class="win" id="w-room"><div class="wt"><span>Комната и моб</span><span class="wx" data-close="w-room" title="закрыть">✕</span></div><div class="wbody" id="roomp"><table id="rl"><thead><tr><th scope="col">Имя</th><th scope="col">Ур.</th><th scope="col">Класс</th><th scope="col">СИДИТ</th><th scope="col">ХОЛД</th><th scope="col">МОЛЧ</th><th scope="col" title="Оковы тьмы">ОК.ТЬ</th><th scope="col" title="Лаг от молний">ЛАГ</th></tr></thead><tbody></tbody></table></div></section>
     <section class="win" id="w-map"><div class="wt"><span>Карта зоны</span><span class="wx" data-close="w-map" title="закрыть">✕</span></div>
       <div class="mtop"><select id="zsel"></select><button id="here" class="p">📍 Где я</button><label><input type="checkbox" id="follow" checked> следить</label><input id="find" placeholder="поиск клетки" size="14"><span style="color:var(--mut);font-size:12px" id="zinfo"></span></div>
       <div id="mapw"><canvas id="cv"></canvas><div id="tip"></div><div id="pad"><span></span><button data-p="up">▲</button><span></span><button data-p="left">◀</button><button data-p="ctr" title="к персонажу">⌖</button><button data-p="right">▶</button><span></span><button data-p="down">▼</button><span></span><button data-p="zin">+</button><button data-p="zout">−</button><span></span><button data-p="fup" title="этаж выше">⇧</button><span id="flv" style="text-align:center;color:var(--mut);align-self:center;font-size:11px"></span><button data-p="fdn" title="этаж ниже">⇩</button></div></div>
@@ -165,7 +195,7 @@ const PROMPT_ONLY=new RegExp('^[ \\t]*'+PR_BODY+'\\s*$');
 const PR_LINE=new RegExp('^[ \\t]*'+PR_BODY);
 function hhmmss(){const d=new Date();return d.toTimeString().slice(0,8)}
 function atBottom(){return out.scrollHeight-out.scrollTop-out.clientHeight<40}
-function newLine(){const d=document.createElement('div');d.className='ln';const t=document.createElement('span');t.className='ts';t.textContent=hhmmss();d.appendChild(t);out.appendChild(d);return d}
+function newLine(){const d=document.createElement('div');d.className='ln';const t=document.createElement('span');t.className='ts';t.textContent=hhmmss()+' ';d.appendChild(t);out.appendChild(d);return d}
 function body(d){return d.textContent.slice(d.firstChild.textContent.length)}
 function span(d,t,cls,col){const s=document.createElement('span');s.textContent=t;if(cls)s.className=cls;if(col)s.style.color=col;d.appendChild(s)}
 function sgr(codes){for(const c of codes.split(';').map(Number)){if(c===0||isNaN(c)){fg=null;bold=false}else if(c===1)bold=true;else if(c===22)bold=false;else if(c>=30&&c<=37)fg=c-30;else if(c===39)fg=null}}
@@ -175,11 +205,12 @@ function gagged(p){if(Date.now()>GRSHOW&&GRG.some(r=>r.test(p)))return true
 for(const r of GAGS)if(r.test(p))return true
  if(GROUP&&/ (летает|стоит|сидит|отдыхает|спит|лежит|сражается) здесь\./.test(p)&&ownLine(p))return true   // свои из группы; чужие и мобы остаются
  return false}
-function finish(d){const p=body(d).replace(/\s+$/,'');if(/ R\.I\.P\.$/.test(p)&&$('grpa').checked)setTimeout(grAuto,300);
+function finish(d){const p=body(d).replace(/\s+$/,'');observeMobLine(p);if(/ R\.I\.P\.$/.test(p)&&$('grpa').checked)setTimeout(grAuto,300);
  const cm=chatParse(p);
  if(cm&&!cm.skip){addChat(cm);if(!$('chgame').checked&&!$('w-chat').classList.contains('hid')){d.classList.add('g');return}}   // сообщение ушло в окно «Сообщения»
  if(gagged(p)){d.classList.add('g');return}
  const key=p.trim()===''?'':p;
+ if(key===''&&PROMPT_ONLY.test(lastPlain||'')){d.classList.add('g');return}   // пустая после приглашения (от «гр») — не рвёт склейку приглашений
  // строка состояния: подряд идущие приглашения не копим, видно только последнее
  if(PROMPT_ONLY.test(p)){if(lastVis&&PROMPT_ONLY.test(lastPlain||''))lastVis.classList.add('g');lastVis=d;lastPlain=key;return}
  if(lastVis&&key===lastPlain){d.classList.add('g');let r=lastVis.querySelector('.rep');if(!r){r=document.createElement('span');r.className='rep';r.dataset.n=1;lastVis.appendChild(r)}r.dataset.n=+r.dataset.n+1;r.textContent='×'+r.dataset.n;return}
@@ -190,14 +221,14 @@ function showLive(){if(atBottom()){live.style.display='none';return}live.style.d
  vis.reverse().forEach(n=>live.appendChild(n.cloneNode(true)));live.scrollTop=live.scrollHeight}
 out.addEventListener('scroll',showLive);
 // Esc — закрыть буфер прокрутки (вниз к последним строкам); клик в любом месте окна — курсор в строку ввода
-addEventListener('keydown',e=>{if(e.key!=='Escape')return;const t=e.target;
+addEventListener('keydown',e=>{if(e.key!=='Escape'||$('accountDialog').open)return;const t=e.target;
  if(t!==cmd&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'))return;          // в полях закладок Esc свой
  // первый Esc закрывает буфер прокрутки, второй (буфер уже закрыт) очищает строку ввода
  if(!atBottom()){out.scrollTop=out.scrollHeight;showLive()}
  else if(cmd.type!=='password'){cmd.value='';histReset()}
  cmd.focus()});
 // pointerup в фазе перехвата: срабатывает и после перетаскивания окон (там pointerdown гасит mouseup) и на карте
-addEventListener('pointerup',e=>{const t=e.target;if(!t.closest||t.closest('input,textarea,select,button,label,a,#optm,#tip,#pick,#npd,[data-close]'))return;
+addEventListener('pointerup',e=>{const t=e.target;if(!t.closest||t.closest('input,textarea,select,button,label,a,#optm,#tip,#pick,#npd,#accountDialog,[data-close]'))return;
  setTimeout(()=>{const s=getSelection();if(!s||String(s).length===0)cmd.focus({preventScroll:true})},0)},true);
 // окно приложения снова стало активным (переключились между двумя окнами) — курсор в строку ввода
 addEventListener('focus',()=>{const a=document.activeElement;if(!a||a===document.body)cmd.focus({preventScroll:true})});
@@ -206,7 +237,8 @@ addEventListener('keydown',e=>{if(e.target===document.body&&e.key.length===1&&!e
 // профили (как .set в JMC): список, выбор при старте, переключение
 async function loadProfiles(){const r=await j('/api/profiles'),s=$('prof'),box=$('pickl');s.innerHTML='';box.innerHTML='';
  if(!r.current){const o=document.createElement('option');o.value='';o.textContent='— профиль —';s.appendChild(o)}
- r.list.forEach(p=>{const t=p.name+(p.busy?' (занят)':''),o=document.createElement('option');o.value=p.name;o.textContent=t;o.disabled=p.busy&&!p.current;s.appendChild(o);
+ const configLabels={Тадия:'Друид',Зорон:'Барб'};
+ r.list.forEach(p=>{const t=(configLabels[p.name]||p.name)+(p.busy?' (занят)':''),o=document.createElement('option');o.value=p.name;o.textContent=t;o.disabled=p.busy&&!p.current;s.appendChild(o);
   const b=document.createElement('button');b.textContent=t;b.disabled=p.busy;b.onclick=()=>pickProf(p.name);box.appendChild(b)});
  const o=document.createElement('option');o.value='+new';o.textContent='+ Новый профиль…';s.appendChild(o);
  s.value=r.current||'';$('pick').classList.toggle('on',!r.current)}
@@ -292,7 +324,45 @@ function setStatus(on){connected=on;$('st').className=on?'on':'off';$('st').text
 $('rst').onclick=async()=>{if(!confirm('Перезапустить клиент и войти в игру заново?'))return;note('Перезапуск…');
  await fetch('/api/restart',{method:'POST'}).catch(()=>{});await new Promise(r=>setTimeout(r,3000))
  for(let i=0;i<60;i++){try{if((await fetch('/api/info')).ok){location.reload();return}}catch(e){}await new Promise(r=>setTimeout(r,500))}}
-$('btn').onclick=()=>fetch(connected?'/disconnect':'/connect',{method:'POST'});
+let accountProfile='';
+async function openAccount(connectAfter){
+ const info=await j('/api/info');
+ if(!info.name){await loadProfiles();return}
+ if(info.connected){note('Сначала отключитесь от игры.','sys');return}
+ accountProfile=info.name;
+ if(connectAfter&&info.accountReady&&info.paladinName!==''){await fetch('/connect',{method:'POST'});return}
+ const dialog=$('accountDialog');
+ if(dialog.open)return;
+ $('accountForm').reset();
+ const paladin=typeof info.paladinName==='string';
+ $('accountCharacterRow').hidden=!paladin;
+ $('accountCharacter').required=paladin;
+ $('accountCharacter').value=paladin?info.paladinName:'';
+ $('accountError').textContent='';
+ $('accountTitle').textContent='Данные для входа · '+accountProfile;
+ $('accountSave').textContent=connectAfter?'Сохранить и войти':'Сохранить';
+ dialog.dataset.connect=connectAfter?'1':'0';
+ dialog.showModal();
+ $('accountUser').focus();
+}
+$('btn').onclick=()=>connected?fetch('/disconnect',{method:'POST'}):openAccount(true);
+$('accountOpen').onclick=()=>openAccount(false);
+$('accountCancel').onclick=()=>$('accountDialog').close();
+$('accountDialog').addEventListener('close',()=>{$('accountPassword').value=''});
+$('accountForm').onsubmit=async e=>{
+ e.preventDefault();
+ const button=$('accountSave'),dialog=$('accountDialog');
+ button.disabled=true;
+ try{
+  const result=await j('/api/account',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({profile:accountProfile,user:$('accountUser').value,password:$('accountPassword').value,
+    character:$('accountCharacterRow').hidden?undefined:$('accountCharacter').value})});
+  if(!result.ok){$('accountError').textContent=result.error;return}
+  dialog.close();
+  if(dialog.dataset.connect==='1')await fetch('/connect',{method:'POST'});
+ }catch{$('accountError').textContent='Не удалось сохранить данные входа.'}
+ finally{button.disabled=false}
+};
 function put(c){cmd.value=c;cmd.focus()}
 function checkMsg(d){const a=$('alert');let n=60;clearInterval(a._c);clearTimeout(a._t);const f=()=>{a.textContent='ПРОВЕРКА ПРИСУТСТВИЯ! Ответь: молиться я здесь — '+n+' с  ['+d.join(' / ').slice(0,160)+']';a.style.display='block';};f();a.onclick=()=>{clearInterval(a._c);a.style.display='none'};a._c=setInterval(()=>{if(--n<=0){clearInterval(a._c);a.style.display='none'}else f()},1000)}
 function alertMsg(t){const a=$('alert');a.textContent=t;a.style.display='block';clearTimeout(a._t);a._t=setTimeout(()=>a.style.display='none',8000)}
@@ -307,9 +377,7 @@ function status(s){LAST_ST=s;[['hp','hp','hpm'],['mp','mp','mpm'],['mv','mv','mv
 const ICON={'%':'🛒',']':'📜','R':'🛏','O':'🌀','G':'🏛','"':'📦','=':'🏨','$':'💰','#':'☠','_':'💧','>':'🐎','!':'❗','?':'❓'};
 function ccol(c){if(!c)return null;const b=c[0]==='b',n=+c.replace('b','');return isNaN(n)||c.replace('b','')===''?(b?'#fff':null):(b?B:C)[n]}
 let lastMini=null;
-function sizeCompass(){const n=$('w-nav'),W=n.clientWidth,H=n.clientHeight-26,root=$('compass').style;
- const cw=Math.max(100,Math.min(W*.92,H*1.9,420));root.setProperty('--cw',cw+'px');root.setProperty('--cf',Math.max(11,Math.min(26,LAY.nav==='cross'?cw/9:Math.min(W,H)/3))+'px')}
-function drawMini(blk){sizeCompass();const cv=$('mmc'),x=cv.getContext('2d');lastMini=blk;if(!blk||!blk.length){x.clearRect(0,0,cv.width,cv.height);return}
+function drawMini(blk){const cv=$('mmc'),x=cv.getContext('2d');lastMini=blk;if(!blk||!blk.length){x.clearRect(0,0,cv.width,cv.height);return}
  const CW=9,WH=7,RH=22,width=Math.max(...blk.map(r=>r[0].length))*CW;let H=0;const ys=blk.map(r=>{const y=H;H+=r[0].includes('+')?WH:RH;return y});
  const wr=$('mmw'),s=Math.max(.4,Math.min((wr.clientWidth-4)/width,(wr.clientHeight-4)/H))||1;
  const dpr=devicePixelRatio||1;cv.style.width=width*s+'px';cv.style.height=H*s+'px';cv.width=width*s*dpr;cv.height=H*s*dpr;x.setTransform(dpr*s,0,0,dpr*s,0,0);
@@ -339,42 +407,160 @@ function glyph(x,ch,cx,cy,cc,small){x.textAlign='center';x.textBaseline='middle'
  x.fillStyle=cc||css('--fg');x.font='bold 12px Consolas,monospace';x.fillText(ch,cx,cy)}
 
 // ================= компас и комната =================
-const CMP=[['','N','','U'],['W','','E',''],['','S','','D']],LBL={N:'С',S:'Ю',W:'З',E:'В',U:'▲',D:'▼'},RU2EN={'С':'N','Ю':'S','З':'W','В':'E','^':'U','v':'D'};
-let lastEx={};
-function compass(ex){lastEx=ex;let have=new Set();if(typeof ex==='string'){for(const ch of ex)if(RU2EN[ch])have.add(RU2EN[ch])}else have=new Set(Object.keys(ex||{}));
- const c=$('compass'),mode=LAY.nav||'cross';c.innerHTML='';c.dataset.mode=mode;
- const mk=d=>{const b=document.createElement('button');b.textContent=LBL[d];b.title=DW[d];b.disabled=!have.has(d);b.onclick=()=>send(DW[d]);b.dataset.d=d;return b};
- if(mode==='cross'){CMP.flat().forEach(d=>{if(!d){c.appendChild(document.createElement('span'));return}c.appendChild(mk(d))});return}
- // в строку / в столбец: порядок кнопок меняется перетаскиванием
- const ord=(LAY.navord&&LAY.navord.length===6?LAY.navord:['N','S','W','E','U','D']);
- ord.forEach(d=>{const b=mk(d);b.draggable=true;
-  b.ondragstart=e=>{e.dataTransfer.setData('text/plain',d);b.classList.add('dg')};b.ondragend=()=>b.classList.remove('dg');
-  b.ondragover=e=>e.preventDefault();
-  b.ondrop=e=>{e.preventDefault();const from=e.dataTransfer.getData('text/plain');if(!from||from===d)return;const o=ord.filter(x=>x!==from);o.splice(o.indexOf(d)+(ord.indexOf(from)<ord.indexOf(d)?1:0),0,from);LAY.navord=o;saveLayout();compass(lastEx)};
-  c.appendChild(b)})}
-function word(line){const w=line.replace(/[«»"(),.!]/g,'').split(/\s+/).filter(x=>x.length>2);return (w[1]&&/^[А-ЯЁ]/.test(w[0])===false?w[0]:w[0]||'').toLowerCase().slice(0,7)}
+const RU2EN={'С':'N','Ю':'S','З':'W','В':'E','^':'U','v':'D'};
+const NAV_TEXT={N:'С',S:'Ю',W:'З',E:'В',D:'Вн',U:'Вв'};
+const NAV_ARROWS={N:'↑',S:'↓',W:'←',E:'→',D:'⇩',U:'⇧'};
+const NAV_LABEL_KEY='nav_labels_'+location.port;
+let lastEx={}, navText=false;
+try{navText=localStorage.getItem(NAV_LABEL_KEY)==='text'}catch(e){}
+function compass(ex){
+ lastEx=ex;
+ const exits=typeof ex==='string'?Array.from(ex,ch=>RU2EN[ch]):Object.keys(ex||{});
+ const toggle=$('navLabels');
+ toggle.textContent=navText?'Стрелки':'Текст';
+ toggle.setAttribute('aria-pressed',String(navText));
+ const box=$('compass');box.replaceChildren();box.dataset.arrows=navText?'0':'1';
+ for(const direction of ['N','S','W','E','D','U',null]){
+  const b=document.createElement('button'), command=direction?DW[direction]:'войти';
+  b.type='button';
+  b.title=command;
+  b.setAttribute('aria-label',command);
+  b.dataset.dir=direction||'enter';
+  b.textContent=direction?(navText?NAV_TEXT[direction]:NAV_ARROWS[direction]):command;
+  b.disabled=direction!==null&&!exits.includes(direction);
+  b.onclick=()=>send(command);
+  box.appendChild(b);
+ }
+}
+$('navLabels').onclick=()=>{
+ navText=!navText;
+ try{localStorage.setItem(NAV_LABEL_KEY,navText?'text':'arrows')}catch(e){}
+ compass(lastEx);
+};
 function relabel(r){const m=new Map(r.mobs.filter(x=>x[2]).map(x=>[x[0].trim(),x[2]]));if(!m.size)return;   // в окне игры: строка моба -> «Имя · Проф · ур.» (оригинал в подсказке)
  let n=0;for(let e=out.lastElementChild;e&&n<150;e=e.previousElementSibling,n++){if(e.className!=='ln'||e.childElementCount<2)continue;
   const rp=e.querySelector('.rep'),bt=body(e),k=e.dataset.orig||(rp?bt.slice(0,bt.length-rp.textContent.length):bt).trim(),lb=m.get(k);if(!lb)continue;   // «×2» (повтор строки) — не часть текста
   [...e.children].slice(2).forEach(c=>{if(c!==rp)c.remove()});e.dataset.orig=k;e.title=k;e.children[1].textContent=lb}}
-function room(r){$('rn').textContent=r.name;$('rd').textContent=r.desc;const L=$('rl');L.innerHTML='';
- r.items.forEach(([t])=>{const d=document.createElement('div');d.className='li';d.innerHTML='<span class="it"></span>';d.firstChild.textContent='▪ '+t;L.appendChild(d)});
- r.mobs.forEach(([t,c,lb])=>{if(!lb&&/ (летает|стоит|сидит|отдыхает|спит|лежит|сражается) здесь\./.test(t)&&ownLine(t))return;const d=document.createElement('div');d.className='li';d.innerHTML='<span class="mb"></span><button title="осмотреть (в строку ввода)">осм</button><button title="убить (в строку ввода)">убить</button>';
-  d.firstChild.textContent='● '+(lb||t);if(lb)d.firstChild.title=t;if(c)d.firstChild.style.color=ccol(c);const w=word(t);d.children[1].onclick=()=>put('смотреть '+w);d.children[2].onclick=()=>put('убить '+w);L.appendChild(d)});
- relabel(r);if(!cur)compass(r.exits.split(' ').map(x=>({N:'С',S:'Ю',W:'З',E:'В',U:'^',D:'v'})[x]||'').join(''))}
-$('rd').onclick=()=>$('rd').classList.toggle('short');
-function bar(v,col){if(!v)return'';return '<div class="mini"><span style="width:44px">'+v[0]+'/'+v[1]+'</span><div class="track"><div class="fill" style="width:'+Math.min(100,100*v[0]/v[1])+'%;background:'+col+'"></div></div></div>'}
-function card(c){const e=$('card');e.style.display='block';const esc=s=>String(s).replace(/[&<>]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[m]);
- e.innerHTML='<b>'+esc(c.name)+'</b> · ур. '+c.level+' · '+esc(c.cls)+(c.race?' · '+esc(c.race):'')+'<br>'+c.flags.map(f=>'<span class="tag">'+esc(f)+'</span>').join('')+
- '<div style="margin-top:4px">Хиты'+bar(c.hp,'var(--bad)')+'Мана'+bar(c.mana,'var(--acc)')+'</div><div>Навыки: '+esc(c.skills||'—')+'</div><div style="color:var(--mut)">'+esc(c.desc)+'</div><div>'+esc(c.cond)+'</div>'}
-
+let observedRoom=null, observedMobs=[];
+const groupMobEffects=new Map();
+const MOB_POSES={стоит:'Стоит',сидит:'Сидит',лежит:'Лежит',летает:'Летает',парит:'Летает',спит:'Спит',отдыхает:'Отдыхает',сражается:'Сражается'};
+function mobWords(text){return text.toLowerCase().replaceAll('ё','е').match(/[а-я0-9-]+/g)||[]}
+function sameMobWords(a,b){
+ const x=mobWords(a),y=mobWords(b);
+ return x.length===y.length&&x.length>0&&x.every((w,i)=>w===y[i]||
+  (w.length>=4&&y[i].length>=4&&w.slice(0,-2)===y[i].slice(0,-2))||
+  (Math.min(w.length,y[i].length)>=4&&(w.startsWith(y[i])||y[i].startsWith(w)))||
+  (Math.min(w.length,y[i].length)>=5&&w.slice(0,5)===y[i].slice(0,5)));
+}
+function mobGroupKey(mob){
+ return JSON.stringify([mobWords(mob.name).join(' '),mob.level,mob.cls.toLowerCase()]);
+}
+function drawRoomMobs(){
+ const list=$('rl').tBodies[0];list.replaceChildren();
+ const groups=new Map();
+ for(const mob of observedMobs){
+  const key=mobGroupKey(mob);
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(mob);
+ }
+ for(const key of groupMobEffects.keys())if(!groups.has(key))groupMobEffects.delete(key);
+ for(const [key,mobs] of groups){
+  const row=list.insertRow(), first=mobs[0], ambiguous=groupMobEffects.get(key);
+  const name=row.insertCell();
+  name.textContent=first.name+(mobs.length>1?' ×'+mobs.length:'');
+  name.title=[...new Set(mobs.map(m=>m.text))].join('\n');
+  row.insertCell().textContent=first.level;
+  row.insertCell().textContent=first.cls;
+  const hasEffect=effect=>Boolean(ambiguous?.has(effect)||mobs.some(m=>m.effects.has(effect)));
+  if(hasEffect('Лаг'))name.className='mob-lag-name';
+  else if(hasEffect('Холд')||hasEffect('Молчание'))name.className='mob-control-name';
+  const states=[
+   ['Сидит',mobs.some(m=>m.pose==='Сидит')],
+   ...['Холд','Молчание','Оковы тьмы','Лаг'].map(effect=>[effect,hasEffect(effect)])
+  ];
+  for(const [label,active] of states){
+   const cell=row.insertCell();
+   cell.className='mob-indicator '+(active?'mob-on':'mob-off');
+   cell.textContent='●';
+   cell.title=label+(active?' — замечено':' — не замечено');
+   cell.setAttribute('aria-label',cell.title);
+  }
+ }
+}
+function room(r){
+ const cell=r.vnum??cur?.vnum??null;
+ const previous=cell===observedRoom?observedMobs:[];
+ if(cell!==observedRoom)groupMobEffects.clear();
+ observedRoom=cell;
+ observedMobs=[];
+ for(const [text,color,label,index] of r.mobs){
+  if(!label&&(color!=='b5'||ownLine(text)||/^\s*\(очарован/i.test(text)))continue;
+  const card=label?.match(/^(.*?) · (.*?) · ур\.(\d+)$/);
+  const desc=text.replace(/\s*\.\.\..*$/,'').replace(/^\s*\([^)]*\)\s*/,'');
+  const pose=desc.match(/^(.*?)\s+(стоит|сидит|лежит|летает|парит|спит|отдыхает|сражается)\s+(?:здесь|тут)(?=$|[\s,.!])/i);
+  const name=card?.[1]||pose?.[1]||desc;
+  const old=previous.find(m=>m.index===index&&(m.text===text||(card&&m.name===name)));
+  observedMobs.push({text,name,level:card?.[3]||'—',cls:card?.[2]||'—',index,
+   target:pose?.[1]||'',pose:MOB_POSES[pose?.[2]?.toLowerCase()]||old?.pose||'—',
+   effects:old?.effects||new Map()});
+ }
+ drawRoomMobs();
+ relabel(r);
+ if(!cur)compass(r.exits.split(' ').map(x=>({N:'С',S:'Ю',W:'З',E:'В',U:'^',D:'v'})[x]||'').join(''));
+}
+function markMobEffect(effects,effect,line){
+ const observation={line};
+ effects.set(effect,observation);
+ // «Гроза» даёт минимум полтора раунда лага. Раскачка мага в строке попадания неизвестна.
+ if(effect==='Лаг')setTimeout(()=>{
+  if(effects.get(effect)===observation){effects.delete(effect);drawRoomMobs()}
+ },3750);
+}
+const MOB_EVENTS=[
+ [/^Мышцы (.+?) свела судорога\./i,'Лаг'],
+ [/^(.+?) (?:упал[аио]? и больно ударил|плюхнул[а-я]* на зад)/i,'Сидит','pose'],
+ [/^.*? сб(?:ил[аио]?|ивает) (.+?) с ног/i,'Сидит','pose'],
+ [/^(.+?) встал[аио]? на ноги/i,'Стоит','pose'],
+ [/^(.+?) замер[а-я]* на месте, не в силах шевельнуться/i,'Холд'],
+ [/^(.+?) снова может двигаться/i,'Холд','clear'],
+ [/^Темная сила сдавила (.+?)\./i,'Оковы тьмы'],
+ [/^(.+?) потерял[аио]? способность разговаривать/i,'Молчание'],
+ [/^Черное безмолвие (?:нависло над|отступило от) (.+?)[.!]/i,'Молчание'],
+ [/^.*?предсмертный крик (.+?)[.!]/i,'','remove'],
+ [/^(.+?) (?:ушел|улетел|убежал)[а-я]* (?:с|на) (?:север[а]?|юг[а]?|восток[а]?|запад[а]?)[.!]/i,'','leave']
+];
+function observeMobLine(text){
+ if(!observedMobs.length)return;
+ const line=text.trim(), event=MOB_EVENTS.find(([pattern])=>pattern.test(line));
+ if(!event)return;
+ const [pattern,effect,action]=event, match=line.match(pattern);
+ const mobs=observedMobs.filter(m=>[m.name,m.target].some(n=>n&&sameMobWords(n,match[1])));
+ if(mobs.length>1){
+  const key=mobGroupKey(mobs[0]);
+  if(effect&&action!=='pose'&&action!=='clear'&&!line.startsWith('Черное безмолвие отступило')&&
+   mobs.every(m=>mobGroupKey(m)===key)){
+   if(!groupMobEffects.has(key))groupMobEffects.set(key,new Map());
+   const effects=groupMobEffects.get(key);
+   markMobEffect(effects,effect,line);
+   drawRoomMobs();
+  }
+  return;
+ }
+ if(!mobs.length)return;
+ const mob=mobs[0];
+ if(action==='pose')mob.pose=effect;
+ else if(action==='remove'||action==='leave')observedMobs=observedMobs.filter(m=>m!==mob);
+ else if(action==='clear'||line.startsWith('Черное безмолвие отступило'))mob.effects.delete(effect);
+ else markMobEffect(mob.effects,effect,line);
+ drawRoomMobs();
+}
 // ================= карта зоны (из КЛОД МАД2\webui) =================
 let SELS=new Set(),NOTES={},TIPPIN=false,HID=new Set(),AL=0,MAPMOBS={},TRAIL=[],Z=null,cur=null,sc=24,ox=40,oy=40,hit=null,sel=null,findq='',pathv=null;
 function roomOf(v){return Z&&Z.rooms.find(r=>r[0]===v)}
 function focusRoom(r){const cv=$('cv');ox=cv.clientWidth/2-r[2]*sc;oy=cv.clientHeight/2-r[3]*sc}
 function setLevel(l){AL=l;$('flv').textContent='эт.'+l}
 let _rl=0;
-function pos(c){cur=c;if(c.trail)TRAIL=c.trail;$('rv').textContent=c.area+' · клетка '+c.vnum;compass(c.exits);
+function pos(c){if(observedRoom&&observedRoom!==c.vnum){observedRoom=null;observedMobs=[];groupMobEffects.clear();drawRoomMobs()}cur=c;if(c.trail)TRAIL=c.trail;compass(c.exits);
  if(Z&&Z.zone===c.area&&!roomOf(c.vnum)&&Date.now()-_rl>700){_rl=Date.now();loadZone(c.area).then(()=>{const r=roomOf(c.vnum);if(r){setLevel(r[4]);draw()}})}
  {const r=roomOf(c.vnum);if(r&&r[4]!==AL)setLevel(r[4])}
  if($('follow').checked&&(!Z||Z.zone!==c.area))loadZone(c.area).then(()=>{const r=roomOf(c.vnum);if(r){setLevel(r[4]);focusRoom(r);draw()}});else{const r=roomOf(c.vnum);if(r&&$('follow').checked)keepIn(r);draw()}}
@@ -548,7 +734,7 @@ function buildHot(){HOT={};((PROF&&PROF.hots)||[]).forEach(h=>{const c=jmcKey(h.
 const NAMES={NumpadAdd:'NUM +',NumpadSubtract:'NUM −',NumpadMultiply:'NUM *',NumpadDivide:'NUM /',NumpadDecimal:'NUM DEL',Backquote:'`',ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→'};
 const pretty=k=>k.split('+').map(p=>NAMES[p]||p.replace('Numpad','NUM').replace('Digit','').replace(/^Key/,'')).join('+');
 let hotOn=true;
-addEventListener('keydown',e=>{if(e.key==='F12'&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();if(!connected)fetch('/connect',{method:'POST'});else note('Уже подключено (F12 = #con sowmud.ru 5555 из профиля).','sys');return}});
+addEventListener('keydown',e=>{if(e.key==='F12'&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();if(!connected)openAccount(true);else note('Уже подключено (F12 = #con sowmud.ru 5555 из профиля).','sys');return}});
 addEventListener('keydown',e=>{if(!hotOn||e.metaKey||e.key==='F5'||cmd.type==='password')return;const t=e.target;
  if((t.tagName==='INPUT'||t.tagName==='TEXTAREA')&&t!==cmd)return;
  const np=/^Numpad(?!Enter)/.test(e.code);let sh=e.shiftKey;
@@ -561,7 +747,7 @@ addEventListener('keydown',e=>{if(!hotOn||e.metaKey||e.key==='F5'||cmd.type==='p
 // ================= окна: свободные; размер и положение хранятся долями рабочего поля и масштабируются вместе с окном приложения =================
 // тащить — за заголовок; менять размер — за любой край и угол; ⟳ — повернуть (поменять ширину и высоту); ✕ — закрыть (вернуть — в «Опции»)
 const WINS=['w-con','w-mm','w-nav','w-room','w-map','w-chat','w-grp','w-tabs','w-chk'],LKEY='free_v1_'+location.port;let layOn=false;
-const DEFLAY={pos:{'w-con':[0,0,.46,1],'w-mm':[.465,0,.19,.32],'w-nav':[.655,0,.13,.32],'w-room':[.785,0,.215,.32],'w-map':[.465,.325,.535,.34],'w-chat':[.465,.67,.30,.33],'w-grp':[.77,.67,.23,.33],'w-tabs':[.55,.3,.42,.55],'w-chk':[.465,.67,.30,.33]},hid:{'w-tabs':1,'w-chk':1},nav:'cross',navord:null};
+const DEFLAY={pos:{'w-con':[0,0,.46,1],'w-mm':[.465,0,.19,.32],'w-nav':[.655,0,.13,.32],'w-room':[.785,0,.215,.32],'w-map':[.465,.325,.535,.34],'w-chat':[.465,.67,.30,.33],'w-grp':[.77,.67,.23,.33],'w-tabs':[.55,.3,.42,.55],'w-chk':[.465,.67,.30,.33]},hid:{'w-tabs':1,'w-chk':1},navPinned:true};
 let LAY=JSON.parse(JSON.stringify(DEFLAY));
 try{const s=JSON.parse(localStorage.getItem(LKEY));if(s&&s.pos){LAY=Object.assign(LAY,s);LAY.pos=Object.assign({},DEFLAY.pos,s.pos);LAY.hid=Object.assign({},DEFLAY.hid,s.hid)}}catch(e){}
 const MINW=150,MINH=80;
@@ -571,18 +757,29 @@ function saveLayout(){if(!layOn)return;WINS.forEach(id=>{LAY.hid[id]=$(id).class
 function storePos(id){const e=$(id),d=$('desk'),W=d.clientWidth||1,H=d.clientHeight||1;LAY.pos[id]=[e.offsetLeft/W,e.offsetTop/H,e.offsetWidth/W,e.offsetHeight/H]}
 function tile(){if(!wide())return;const d=$('desk'),W=d.clientWidth,H=d.clientHeight;
  WINS.forEach(id=>{const e=$(id);if(e.classList.contains('hid'))return;let [x,y,w,h]=LAY.pos[id].map(Number);
-  w=Math.max(MINW,w*W);h=Math.max(MINH,h*H);x=Math.max(-w+60,Math.min(W-60,x*W));y=Math.max(0,Math.min(H-24,y*H));place(e,[x,y,w,h])});
- layOn=true;draw();drawMini(lastMini);sizeCompass()}
-function applyLayout(){WINS.forEach(id=>$(id).classList.toggle('hid',!!LAY.hid[id]));compass(lastEx);tile()}
+  w=id==='w-nav'?156:Math.max(MINW,w*W);h=id==='w-nav'?e.offsetHeight:Math.max(MINH,h*H);x=Math.max(-w+60,Math.min(W-60,x*W));y=Math.max(0,Math.min(H-24,y*H));place(e,[x,y,w,h])});
+ layOn=true;draw();drawMini(lastMini)}
+function applyNavPin(){
+ const pinned=LAY.navPinned!==false, button=$('navPin');
+ $('w-nav').classList.toggle('nav-pinned',pinned);
+ button.setAttribute('aria-pressed',String(pinned));
+ button.title=pinned?'Снять закрепление поверх панелей':'Закрепить поверх панелей';
+}
+$('navPin').onclick=()=>{
+ LAY.navPinned=LAY.navPinned===false;
+ applyNavPin();
+ saveLayout();
+};
+function applyLayout(){WINS.forEach(id=>$(id).classList.toggle('hid',!!LAY.hid[id]));applyNavPin();compass(lastEx);tile()}
 WINS.forEach(id=>{const e=$(id),t=e.querySelector('.wt');
- ['n','s','e','w','ne','nw','se','sw'].forEach(d=>{const r=document.createElement('i');r.className='rz rz-'+d;r.dataset.d=d;e.appendChild(r)});
+ if(id!=='w-nav')['n','s','e','w','ne','nw','se','sw'].forEach(d=>{const r=document.createElement('i');r.className='rz rz-'+d;r.dataset.d=d;e.appendChild(r)});
  e.addEventListener('pointerdown',()=>{e.style.zIndex=++ZW},true);
  // правая часть заголовка: свои кнопки окна, ⟳, ✕
  const rb=document.createElement('span');rb.className='wr';rb.title='повернуть: поменять ширину и высоту окна (горизонтальная ⇄ вертикальная)';rb.textContent='⟳';
  rb.onclick=()=>{const dk=$('desk'),W=dk.clientWidth,H=dk.clientHeight,cx=e.offsetLeft+e.offsetWidth/2,cy=e.offsetTop+e.offsetHeight/2;
   const w=Math.max(MINW,Math.min(e.offsetHeight,W)),h=Math.max(MINH,Math.min(e.offsetWidth,H));
   place(e,[Math.max(0,Math.min(W-w,cx-w/2)),Math.max(0,Math.min(H-h,cy-h/2)),w,h]);storePos(id);saveLayout()};
- const g=document.createElement('span');g.className='wtr';t.querySelectorAll('.wopt,.wm').forEach(n=>g.appendChild(n));g.appendChild(rb);const wx=t.querySelector('.wx');if(wx)g.appendChild(wx);t.appendChild(g);
+ const g=document.createElement('span');g.className='wtr';t.querySelectorAll('.wopt,.wm').forEach(n=>g.appendChild(n));if(id!=='w-nav')g.appendChild(rb);const wx=t.querySelector('.wx');if(wx)g.appendChild(wx);t.appendChild(g);
  t.addEventListener('pointerdown',ev=>{if(!wide()||ev.target.closest('.wx,.wr,.wm,.wopt,input,button,select'))return;ev.preventDefault();t.setPointerCapture(ev.pointerId);
   const sx=ev.clientX,sy=ev.clientY,ox=e.offsetLeft,oy=e.offsetTop,dk=$('desk'),W=dk.clientWidth,H=dk.clientHeight;e.classList.add('drag');
   const mv=m=>{const x=Math.max(-e.offsetWidth+60,Math.min(W-60,ox+m.clientX-sx)),y=Math.max(0,Math.min(H-24,oy+m.clientY-sy));e.style.left=x+'px';e.style.top=y+'px'};
@@ -598,13 +795,11 @@ WINS.forEach(id=>{const e=$(id),t=e.querySelector('.wt');
   r.addEventListener('pointermove',mv);r.addEventListener('pointerup',up);r.addEventListener('pointercancel',up)}));
  let rt=null;new ResizeObserver(()=>{if(e.classList.contains('hid'))return;clearTimeout(rt);rt=setTimeout(()=>{
   if(id==='w-map'&&Z){fit();const r=cur&&roomOf(cur.vnum);if(r&&$('follow').checked)focusRoom(r);draw()}
-  if(id==='w-mm')drawMini(lastMini);if(id==='w-nav')sizeCompass();if(id==='w-chat'){const c=$('chat');c.scrollTop=c.scrollHeight}},120)}).observe(e)});
+  if(id==='w-mm')drawMini(lastMini);if(id==='w-chat'){const c=$('chat');c.scrollTop=c.scrollHeight}},120)}).observe(e)});
 $('lay').onclick=()=>{LAY=JSON.parse(JSON.stringify(DEFLAY));try{localStorage.removeItem(LKEY)}catch(e){}applyLayout();saveLayout()};
 // окна из меню «Опции»: показать / скрыть
 document.querySelectorAll('#optm [data-w]').forEach(b=>b.onclick=()=>{const id=b.dataset.w,e=$(id);if(e.classList.contains('hid'))showWin(id);else{e.classList.add('hid');saveLayout()}});
 let _rz=null;addEventListener('resize',()=>{clearTimeout(_rz);_rz=setTimeout(tile,100)});
-// кнопки движения: вид (крест / в строку / в столбец)
-$('navm').onclick=()=>{LAY.nav=LAY.nav==='cross'?'row':LAY.nav==='row'?'col':'cross';compass(lastEx);sizeCompass();saveLayout()};
 // сообщения клана, союза, группы
 const PRE=/^\d+H \d+M \d+V \S+ \d+C (?:\[[^\]:]+:[^\]]+\] \[[^\]:]+:[^\]]+\] )?Вых:\S*?>+ ?/;
 const CHN={'группе':'Группа','клану':'Клан','союзу':'Союз','союзникам':'Союз'},CHC={'Клан':'#e5a24c','Союз':'#6aa3ff','Группа':'#4cc38a'};
@@ -638,7 +833,7 @@ const es=new EventSource('/events');
 es.onmessage=async ev=>{const m=JSON.parse(ev.data),d=m.d;
  if(m.t==='text')ansi(d);else if(m.t==='echo'){if(d==='гр'&&GR_AUTO>0){GR_AUTO--}else{note(d,'echo');if(/^(пгр позиц ряд холд|гр|инв|обл|сч)$/.test(d)&&lastVis&&Date.now()>GRSHOW)lastVis.classList.add('g')}}else if(m.t==='sys'){if(d.startsWith('ЧЕК: '))addChk(d.slice(5));else note(d,'sys')}else if(m.t==='status')setStatus(d==='on');
  else if(m.t==='password'){cmd.type=d?'password':'text';cmd.classList.toggle('pw',d);cmd.placeholder=d?'пароль':'команда (; — несколько, ↑↓ — история)';cmd.focus()}
- else if(m.t==='st')status(d);else if(m.t==='room')room(d);else if(m.t==='card')card(d);else if(m.t==='minimap')drawMini(d);
+ else if(m.t==='st')status(d);else if(m.t==='room')room(d);else if(m.t==='minimap')drawMini(d);
  else if(m.t==='mobs'){MAPMOBS=d;draw()}else if(m.t==='pos')pos(d);else if(m.t==='alert')alertMsg(d);else if(m.t==='check')checkMsg(d);else if(m.t==='autolook')$('al').checked=d;else if(m.t==='group'){GROUP=d;drawGroup()}else if(m.t==='profile'){loadProf()}else if(m.t==='trigs'){if(PROF)PROF.enabled=d;if(tab==='prof')render()}
  else if(m.t==='rooms'){clearTimeout(window._rt);window._rt=setTimeout(async()=>{if(Z&&cur&&Z.zone===cur.area){const keep=[ox,oy,sc,AL];await loadZone(Z.zone);[ox,oy,sc,AL]=keep;draw()}},1500)}
  else if(m.t==='init'){setStatus(d.status==='on');setHM();if(d.group){GROUP=d.group;drawGroup()}if(d.st&&d.st.hp!=null)status(d.st);if(d.room)room(d.room);if(d.card)card(d.card);if(d.minimap)drawMini(d.minimap);MAPMOBS=d.mobs||{};if(d.cur)pos({...d.cur,trail:d.trail})}};

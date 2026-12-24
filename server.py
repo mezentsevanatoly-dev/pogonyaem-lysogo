@@ -24,6 +24,7 @@ import sys
 import threading
 import time
 from collections import deque, defaultdict
+from datetime import datetime
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
@@ -45,15 +46,36 @@ except OSError:
     VERSION = "dev"
 LOG = os.path.join(HERE, "game.log")
 
-# Автоснятие аффектов (24.11.2026): если в группе есть паладин Олирон — он снимает всё сам
-# (слово света, молч, холд, прокл, яд…), клиент снимает только УД и забвение.
-# Олирона нет — снимаем всё. False — выключить автоснятие совсем.
-AFF_TRIGGERS = False
+
+def append_game_log(path, lines, received_at):
+    """Журнал текущих суток, предыдущие сутки хранятся отдельными файлами."""
+    try:
+        info = os.stat(path)
+    except FileNotFoundError:
+        info = None
+    if info and info.st_size:
+        previous_day = datetime.fromtimestamp(info.st_mtime).date()
+        if previous_day != received_at.date():
+            base, ext = os.path.splitext(path)
+            archive = f"{base}_{previous_day}{ext}"
+            serial = 2
+            while os.path.exists(archive):
+                archive = f"{base}_{previous_day}-{serial}{ext}"
+                serial += 1
+            os.rename(path, archive)
+    stamp = received_at.isoformat(sep=" ", timespec="milliseconds")
+    with open(path, "a", encoding="utf-8") as f:
+        f.writelines(f"{stamp} {line}\n" for line in lines)
+
+
+# Снятие аффектов (Тадия/Зорон, О-001): КП, УД, забвение — всегда (afflict); лидер в холде/молчании — leader_free;
+# морф — morph_try; слепота/проклятие/болезнь/яд, когда Олирон не в строю — debuff_mass; своё — фляга (self_flask).
 # Проверка стафа ГРУППЫ (осмотр других игроков, «Запускаю проверку стафа», сверка перед -сет) выключена (24.11.2026):
 # сделана криво. Свои чс/чколб/+сет/-сет работают как раньше. True — вернуть.
 CHEK_GROUP = False
-AFF_ALWAYS = ("укр", "забв", "камен")          # это паладин не снимает — снимаем всегда
 PALADIN = "олирон"
+ROUND = 2.5                                                    # раунд игры, с (справка РАУНД); все паузы снятия — в раундах
+LOOK_EVERY = 0.3                                               # «смотреть» в зоне: не чаще раза в N с (0.5 → 0.3, 26.11)
 
 IAC, DONT, DO, WONT, WILL, SB, SE, GA = 255, 254, 253, 252, 251, 250, 240, 249
 MSDP = 69
@@ -444,7 +466,7 @@ def gag_list():
 
 # ======================= известные мобы (для автоосмотра) =======================
 CARDS_CSV = os.path.join(HERE, "карточки_мобов.csv")
-BOT_DIR = r"C:\Users\User\Desktop\Клод мад\ТОЛСТЫЙ\areas"      # маршруты Зорона (JMC-бот ТОЛСТЫЙ); Амон проверен им
+BOT_DIR = os.path.join(os.path.dirname(HERE), "ТОЛСТЫЙ", "areas")
 BOT_ROUTES = {"амон": {"file": "рр5_АмонСул.botp", "start": "506022", "create": "гг !обл созд север +1",
                        "pre": "", "step": 47, "rest_at": ("504035",),
                        "zone_name": "Башня Амон Сул"},   # 504035 — лестница на 3-й этаж, перед ластом
@@ -572,21 +594,29 @@ def csv_zone_lines():
 
 
 # после списка комнаты до строки состояния идут чужие события (чат, бой, приходы-уходы): это уже не содержимое комнаты
-ROOM_END = re.compile(r"Вы |\S+ (?:сказал\S*|говорит|крикнул\S*|прошептал\S*|спросил\S*|ответил\S*|воскликнул\S*)(?=\s)"
-                      r"|.* (?:вступил\S* в бой|произнес\S* магические слова|(?:прилетел|пришел|улетел|ушел|убежал)\S* (?:с|на) "
+ROOM_END = re.compile(r"Вы |Вам |\S+ (?:сказал\S*|говорит|крикнул\S*|прошептал\S*|спросил\S*|ответил\S*|воскликнул\S*)(?=\s)"
+                      r"|.* (?:вступил\S* в бой|произнес\S* магические слова|(?:прилетел|пришел|улетел|ушел|убежал)\S* (?:(?:с|на) |снизу|сверху|вниз|вверх)"
                       r"|прекратил\S* следовать|начал\S* следовать|передал\S* .*лидерство)")
+MOB_POSE = re.compile(r"\b(?:стоит|стоят|сидит|сидят|летает|летают|лежит|лежат|отдыхает|отдыхают|спит|спят|сражается"
+                      r"|сражаются|парит|кружит|ползает|висит)\b.*\b(?:здесь|тут)\b", re.I)
 FIGHT = re.compile(r"^(.+?) (?:стоит|стоят|сидит|сидят|летает|летают|лежит|лежат|отдыхает|отдыхают|спит|спят) здесь, сража\S+ с ")
 # моб вошёл в комнату: «Артиллерист I группы пришел с запада.», «Пещерные жуки приползли с востока.»,
 # «Эльф путешественник прибрел с севера.» — глаголы любые на «при…», лишь бы с направлением
 ARRIVE = re.compile(r"^(.+?) (при[а-яё]+) (?:с|из|от) [а-яё]+\.$")
 
 
-def mob_label(line):
+def mob_label(line, zone=""):
     """«Имя · Проф · ур.N» из карточки по строке моба в комнате; None — карточки нет."""
     key = norm_line(line)
     try:
         c = db()
-        for r in c.execute("select name,prof,level,room from mob_cards"):
+        r = c.execute("""select k.name,k.prof,k.level from mob_lines m
+                         join mob_cards k on k.zone=m.zone and k.name=m.name
+                         where m.zone=? and m.line=?""", (zone, key)).fetchone()
+        if r:
+            c.close()
+            return f'{r["name"]} · {r["prof"] or "?"} · ур.{r["level"]}'
+        for r in c.execute("select name,prof,level,room from mob_cards order by zone<>?", (zone,)):
             if r["room"] and norm_line(r["room"]) == key:
                 c.close()
                 return f'{r["name"]} · {r["prof"] or "?"} · ур.{r["level"]}'
@@ -640,6 +670,8 @@ def mob_card_db(card, line, cur):
         c.execute("delete from mob_cards where zone=? and name=?", (zone, card["name"]))
         c.execute("insert into mob_cards (zone,name,level,prof,hp,mana,skills,kind,desc,room) values (?,?,?,?,?,?,?,?,?,?)",
                   (zone, card["name"], card["level"], card["cls"], hp, mp, card["skills"], kind, card["desc"], line))
+        c.execute("insert or replace into mob_lines (zone,line,name,word) values (?,?,?,?)",
+                  (zone, norm_line(line), card["name"], card["name"]))
         c.commit()
         c.close()
         with _mob_names_lock:                       # новую карточку сразу знаем при входе в комнату
@@ -767,6 +799,7 @@ def msdp_parse(data, i=0, end=None):
 
 # ======================= соединение с игрой =======================
 PRESENCE_WORDS = os.path.join(DATA, "presence_words.txt")
+PRESENCE_VOCAB = os.path.join(DATA, "presence_vocab.txt")   # настоящие слова игры (из логов): строка из незнакомых слов — тарабарщина
 PRESENCE_LOG = os.path.join(HERE, "presence_calib.log")
 PRESENCE_DUMP = os.path.join(HERE, "presence_dump.log")      # разбор: последние строки перед ответом на проверку / тревогой
 PRESENCE_SHADOW = os.path.join(HERE, "presence_shadow.log")   # тень: серии строк без словаря, одна строка на серию
@@ -794,6 +827,7 @@ class Presence:
                         self.words.append(re.compile(ln))
                     except re.error:
                         pass
+        self.vocab = set(open(PRESENCE_VOCAB, encoding="utf-8").read().split()) if os.path.exists(PRESENCE_VOCAB) else set()
         self.seen = set()
         if os.path.exists(PRESENCE_SEEN):
             self.seen = set(open(PRESENCE_SEEN, encoding="utf-8").read().splitlines())
@@ -865,6 +899,13 @@ class Presence:
         except (OSError, UnicodeDecodeError):
             pass
 
+    def gibberish(self, s):
+        """Только буквы и точка, заглавная в начале, >= 2 слов длиной от 4 и 60%+ из них не слова игры — тарабарщина проверки."""
+        if not self.vocab or re.search(r"[^А-Яа-яЁё .]", s) or not s[:1].isupper():
+            return False
+        w = re.findall(r"[а-яё]{4,}", s.lower())
+        return len(w) >= 2 and sum(x not in self.vocab for x in w) >= 0.6 * len(w)
+
     def _line(self, clean, cols, now):
         s = clean.strip()
         used = {c for ch, c in zip(clean, cols) if not ch.isspace()}
@@ -876,7 +917,8 @@ class Presence:
         if clean[:1].isspace() or s[:1].isdigit() or not re.search(r"[А-Яа-яЁё]{2}", s):
             self.note(now, "пропуск", col, s)
             return None
-        for i, w in enumerate(self.words):
+        gib = self.gibberish(s)                           # короткие шаблоны словаря цепляют бессмыслицу ('(Н|н)а', ' к '): ей словарь не верим
+        for i, w in enumerate(() if gib else self.words):
             if w.search(s):
                 self.note(now, "своя", col, s, i)
                 return None
@@ -945,7 +987,8 @@ class Presence:
             pass
 
 
-GROW = r"^(\s{0,2}\d{1,2}\s|\s{3})\S"          # строка таблицы группы: номер (1–2 цифры) или 3 пробела (без номера)
+GRP_HEAD = r"^\s+Имя\s{2,}\S"               # заголовок таблицы: «гр» (Имя H М …) и любой «пгр …» (Имя Рег / Болезнь / Прил.сил)
+GROW = r"^(\s{0,2}\d{1,2}\s|\s{2,3})\S"        # строка таблицы группы: номер (1–2 цифры) или 2–3 пробела (без номера: «  Тадия»)
 
 
 SOUND_CHECK = "icq"            # звук проверки/подозрения; варианты: python server.py --sounds
@@ -1063,6 +1106,7 @@ class Mud:
         self.map_block = []
         self.room = None                # {name, desc[], exits, items[], mobs[]}
         self.room_stage = None          # None / name / desc / contents
+        self.room_raw = []              # строки «комнаты» до «[ Exits: …]»: если Exits не пришёл — это проверка присутствия
         self.card = None
         self.look_req = None            # ручной «см …»: (что искали, время, клетка) — по нему пишем карточку
         self.card_lines = None
@@ -1072,11 +1116,15 @@ class Mud:
         self.st = {}
         self.minimap = None
         self.autolook = False
+        self.agri = None                # автокаст: None — как раньше (в своих зонах), True — «гг !агри» (везде), False — «гг !неагри» (нигде)
+        self.leader_name = None         # текущий лидер группы (№1 в таблице) — помним с момента входа в группу
         self.profile = None
         self.grp = None                 # разбираемая таблица группы
         self.group = None               # последняя таблица группы
         self.look_queue = []            # [(команда, строка моба)]
         self.looking = collections.deque()      # отправленные «смотреть»: (строка моба, время); ответы приходят по порядку
+        self.nocard = {}                # строка -> сколько осмотров подряд не дали карточку
+        self.not_enemy = set()          # строки, по которым 2 осмотра подряд без карточки: предмет/барьер/чармис, не враг
         self.look_skip = {}             # строка -> когда не вышло; через 5 мин пробуем снова (игроки и т.п. — зря, но не навсегда)
         self.fl_grp = False
         self.grp_show = 0               # до этого времени таблицу группы не прячем от окна игры (ручная команда «группа»)
@@ -1121,7 +1169,7 @@ class Mud:
             if rs.startswith("---") or (not p and re.match(GROW, plain) and len(plain) > 20):
                 return
             self.fl_grp = False
-        if not show and re.match(r"^\s+Имя\s+H\s", plain[p.end():] if p else plain):
+        if not show and re.match(GRP_HEAD, plain[p.end():] if p else plain):
             self._fl_flush(out)
             self.fl_grp = True
             if p:                                            # заголовок идёт сразу за строкой состояния — её оставить
@@ -1168,17 +1216,16 @@ class Mud:
 
     # ---------- текст ----------
     def text(self, s):
+        received_at = datetime.now()
         shown = self.map_filter(s)
         if shown:
             self.emit("text", shown)
         self.partial += s
         *full, self.partial = self.partial.split("\n")
         if full:
-            with open(LOG, "a", encoding="utf-8") as f:
-                for ln in full:
-                    plain = ANSI.sub("", ln).rstrip("\r")
-                    f.write(plain + "\n")
-                    self.lines.append(plain)
+            plain_lines = [ANSI.sub("", ln).rstrip("\r") for ln in full]
+            append_game_log(LOG, plain_lines, received_at)
+            self.lines.extend(plain_lines)
             for ln in full:
                 try:                                    # сбой разбора строки не должен съедать остаток пакета и триггеры
                     self.parse_line(ln.rstrip("\r"))
@@ -1267,31 +1314,32 @@ class Mud:
             if rows:
                 self.chek_slot18(rows)
         self.presence.prompt()
+        grp_fight = time.time() - getattr(self, "grp_tbl_t", 0) < ROUND * 2 and any(   # бьётся кто-то из группы, хоть Зорон и нет
+            (m.get("cols") or {}).get("Позиция", "").startswith("Сраж") for m in (self.group or {}).get("members") or [])
+        fight_any = st.get("fight") or grp_fight
+        self.rescue_tick(fight_any)
+        # ярость (Зорон): держится 5 раундов — обновляем раз в 10 с (4 раунда), в бою и вне боя, один таймер
+        if NAME.lower() == "зорон" and time.time() - getattr(self, "yar_t", 0) >= 10:
+            self.yar_t = time.time()
+            self.send_raw("яр х")
         for k, mk in (("hp", "hpm"), ("mp", "mpm"), ("mv", "mvm")):
             st[mk] = max(st.get(mk, 0), st[k])
         if st != self.st:
             self.st = st
             self.emit("st", st)
-        if st.get("hpm") and st["hp"] < 0.40 * st["hpm"] and time.time() >= getattr(self, "bandage_t", 0):
-            self.bandage_t = time.time() + 15
-            self.send_raw("перевязка")                     # Тадия лечится только перевязкой: <40% и если у Зорона кд
-            self.emit("sys", "перевязка: хп %d/%d" % (st["hp"], st["hpm"]))
-        if NAME.lower() == "зорон" and st.get("fight"):      # ярость: клич копьём раз в 10 с боя (не по раундам-приглашениям)
-            if time.time() - getattr(self, "rage_t", 0) >= 10:
-                self.rage_t = time.time()
-                self.send_raw("ярост х")
         if (NAME.lower() in self.DRUID and (self.cur or {}).get("area") in ZONE_AREAS
-                and time.time() - getattr(self, "look_t", 0) > 0.5):   # каждый раунд смотрим комнату: есть моб — землетрясение
+                and time.time() - getattr(self, "look_t", 0) > LOOK_EVERY):   # смотрим комнату: есть моб — землетрясение
             self.look_t = time.time()
             self.send_raw("смотреть")
         if NAME.lower() == "тадия" and getattr(self, "regen", None) is not None:
             pass
-        self.cols_setup()                                  # один раз за сессию: столбцы Слеп/Яд/Болезнь в «пгр»
         self.fight_act()                                   # в бою кастуем/пнём/переключаемся на хилера
-        self.cure_first()                                  # сначала дебаффы (слепота), потом всё остальное
         self.bandage_check()                               # Зорон подлечивает Тадию перевязкой
         self.regen_keep()                                  # регенерация на обоих: кд 6 мин, живёт 30+ мин
         self.staff_check()
+        self.group_poll()                                  # таблица группы 2 раза в раунд — от клиента, а не от таймера окна браузера
+        if self.paladin_name():
+            self.paladin_shelter_keep()
         if not getattr(self, "bot_resumed", False):       # после перезапуска продолжить бота с запомненного шага
             self.bot_resumed = True
             st = self.bot_state()
@@ -1350,15 +1398,25 @@ class Mud:
                 self.bot_stop()                            # бот после смерти не продолжает с середины маршрута
                 self.bot_say("смерть — остановился на шаге %d" % (self.bot.get("i", 0) + 1))
             return
-        # групповая команда «!чин все» — каждый чинит своего персонажа (своё эхо «Вы сказали…» тоже считается)
+        prompt = PROMPT.match(clean)
+        game_line = (clean[prompt.end():] if prompt else clean).strip()
+        self.track_area_xp(game_line)
+        if self.paladin_name():
+            self.paladin_urgent_line(game_line)
+            self.paladin_shelter_line(clean[prompt.end():] if prompt else clean, bool(prompt))
+        # групповые команды в чате (фк): «!чин все» — ремонт; «!агри»/«!неагри»/«!не агри» — автокаст
         mg = re.match(r'^(?:Вы сказали|(.+?) сказал[аи]?) группе: "!(.+?)"\s*$', clean.strip())
         if mg:
             who = (mg.group(1) or "").strip()
-            cmd = mg.group(2).strip().lower()
-            if (not who or self.is_ours(who)) and cmd in ("чин все", "чинить все", "чин"):
+            cmd = re.sub(r"\s+", "", mg.group(2)).lower()      # «не агри» = «неагри»
+            if cmd in ("чин все", "чинить все") and (not who or self.is_ours(who)):
                 self.group_cmd_t = time.time()
                 self.send_raw("чинить все")
                 self.emit("sys", "группа: чиню себя" + ((" (" + who + ")") if who else ""))
+            elif cmd in ("агри", "неагри"):
+                # автокаст — только от текущего лидера группы (его помним с момента входа в группу)
+                if self.is_leader(who or NAME):
+                    self.set_agri(cmd == "агри", who)
             return
         # дошли по «путь ремонт»: игра пишет «Вы достигли пункта назначения.» — кричим группе чиниться
         if (clean.strip().startswith("Вы достигли пункта назначения")
@@ -1367,72 +1425,59 @@ class Mud:
             self.repair_arrived = self.repair_sent = time.time()
             self.send_raw("гг !чин все")
             self.emit("sys", "ремонт: дошли — «гг !чин все»")
-        if "Утраченное мастерство вернулось" in clean:
-            self.oblivion_until = 0
+        if re.match(r"^Утраченное мастерство вернулось(?: к вам)?\.?$", clean.strip()):
+            self.oblivion_until = 0                       # своё (без «к Зорону») — флягу больше не пью
+            self.obl_line_t = 0
+            getattr(self, "self_aff", {}).update({"Забв": False})
         if getattr(self, "creating", False) and "должны еще" in clean:
             self.creating = False                        # +1 пока недоступен — создаём обычную сложность
             self.emit("sys", "+1 пока нельзя (нужно ещё 8 заданий) — создаю обычную область")
             self.send_cmd("гг !обл созд север")
         if "Вы вновь можете использовать умение 'перевязка'" in clean:
             self.bandage_t = 0                            # кд перевязки кончилось — можно снова при низком хп
+        if "пока не можете применять это заклинание" in low:
+            self.quake_guard = time.time() + 4            # кд заклинания ещё не прошёл — не бьём в стену
         m_obl = re.match(r"^(.+?) потерял\S* часть своего мастерства", clean.strip())
         if m_obl and m_obl.group(1).strip().lower() not in ("вы", NAME.lower()):
-            self.afflict(m_obl.group(1).strip(), "забв")
-        if (re.search(r"Вам лучше встать на ноги|Вы упали(?: и больно ударились)?\.|сбил\S* вас с ног", clean)
+            self.afflict(self.member_by_form(m_obl.group(1).strip()) or m_obl.group(1).strip(), "забв")
+        elif m_obl:
+            self.oblivion_arm()                           # забвение на мне — строка раньше таблицы
+        if (re.search(r"Вам лучше встать на ноги|Вы упали(?: и больно ударились)?\.|сбил\S* вас с ног|Вы полетели на землю", clean)
                 and time.time() >= getattr(self, "stand_t", 0)):
             self.stand_t = time.time() + 1.5
             self.send_raw("вст")
-        if self.aff_ok("молч") and (any(w in low for w in ("замерли на месте", "замер на месте", "черное безмолвие", "оковы сознан",
-                                                    "судорог", "запаниковал", "обездвиж", "сков"))
-                             or ("потерял" in low and "разговаривать" in low)) and time.time() >= getattr(self, "or_t", 0):
-            self.or_t = time.time() + 3                  # любой аффект: очистить + освободить разум
-            tgt = ""
-            if "тади" in low:
-                tgt = " тадия"
-            elif "зорон" in low:
-                tgt = " зорон"
-            self.send_raw("очистить")
-            self.send_raw("к осв.разу" + tgt)
         if "создал экземпляр зоны" in clean or "создан экземпляр зоны" in clean:
             self.obl_save((getattr(self, "bot", {}) or {}).get("zone", ""))   # помним время: КД 60 мин
         if "Руны охранного свитка" in clean:              # сработал охранный свиток: унесло, хитов мало
             self.bandage_t = 0                            # перевязка сразу, без паузы
-            self.emit("sys", "охранный свиток сработал: мало хитов — перевязываюсь")
-        m_blind = re.match(r"^(.+?) ослеп(?:ла|ли)?\s*[!.]", clean.strip())
-        if m_blind:                                       # «Вы ослепли!» и «Зорон ослеп!» — оба
-            who = m_blind.group(1).strip()
-            if who.lower() in ("вы", (NAME or "").lower()):
-                self.blind_self_t = time.time()
-            else:
-                nm = self.member_by_form(who) or who
-                if not hasattr(self, "blind_seen"):
-                    self.blind_seen = {}
-                self.blind_seen[nm] = time.time()
-            if self.aff_ok("слеп"):
-                self.emit("sys", "слепота: " + who[:40] + " — слово света сразу")
+            if time.time() >= getattr(self, "mst_t", 0):  # бой пошёл не по плану — сразу в ренту, не ждём «Мст» в таблице
+                self.mst_t = time.time() + 300
+                self.send_raw("путь рента")
+            self.emit("sys", "охранный свиток сработал — путь рента, перевязка")
+        if (clean.strip().startswith("Вы ослепли") and (NAME or "").lower() in ("тадия", "зорон")
+                and not self.oliron_ok((self.group or {}).get("members") or []) and time.time() >= getattr(self, "dm_t", 0)):
+            self.dm_t = time.time() + ROUND               # строка приходит раньше таблицы; дальше — debuff_mass по столбцу «Слеп»
+            self.emit("sys", "ослепли, Олирон не снимает — слово света")
+            self.send_raw("очистить")
+            self.send_raw("вст")
+            self.send_raw("к слов.свет")
+            self.mass_pend = ("слеп", time.time())
+        mp = getattr(self, "mass_pend", None)            # наш массовый каст ещё в очереди игры, а снял кто-то другой — отменяем
+        if mp and time.time() - mp[1] < 8:
+            if clean.strip().startswith("Вы произнесли магические слова"):
+                self.mass_pend = None                     # наш каст ушёл — отменять нечего
+            elif mp[0] == "слеп" and re.match(r"^(Вы прозрели|\S+ прозрел)", clean.strip()):
+                self.mass_pend = None
+                self.send_raw("очистить")
+                self.emit("sys", "слепоту сняли раньше нас — слово света отменил (очистить)")
         if clean.strip().startswith("Вы потеряли часть своей жизнен") and "сил" in low:    # УД на мне («жизненой» — опечатка игры): не ждём таблицу
             self.afflict(NAME, "укр")
         if re.search(r"жизненн\S* сил\S* вернул", low):    # УД снят: «…жизненная сила вернулась к вам» (точная строка не записана) — цикл осв стоп
             self.soul_until = 0
-        if "прозрел" in low:                              # сняли — больше не долбим слово света
-            self.blind_self_t = 0
-            for k in list((getattr(self, "blind_seen", {}) or {})):
-                self.blind_seen.pop(k, None)
-        m_curse = re.match(r"^(?:Вы|(.+?)) выгляди\S* несчастн", clean.strip())
-        if m_curse:                                       # проклятие: «Вы выглядите несчастным»
-            who = (m_curse.group(1) or "").strip()
-            nm = NAME if not who or who.lower() in ("вы", (NAME or "").lower()) else (self.member_by_form(who) or "")
-            if nm:
-                self.afflict(nm, "прокл")
-        if self.aff_ok("слеп") and "Вы ослепли" in clean:      # слепота: один каст «слово света» на каждое ослепление
-            if (getattr(self, "self_aff") or {}).get("Молч"):
-                self.send_raw("осуш фля.раз")
-            else:
-                self.send_raw("к слов.свет")
         if clean.startswith("Вы прекратили следовать") and time.time() >= getattr(self, "refollow_t", 0):
             self.refollow_t = time.time() + 15            # смерть/обрыв рвёт «след» — через 3 с идём за лидером снова
             threading.Timer(3.0, self.refollow).start()
-        # страх: бегут ровно на одну клетку — «X убежал на юг»; свой шаг возвращаем, за напарником идём
+        # страх: бегут ровно на одну клетку — «Вы убежали на юг»; свой шаг возвращаем. Кто-то другой убежал — не наше дело.
         m_fear = re.match(r"^(?:Вы|([А-ЯЁ][^.!]*?)) убежал[аи]? на (север|юг|восток|запад)", clean.strip())
         if m_fear:
             who = (m_fear.group(1) or "").strip()
@@ -1441,21 +1486,7 @@ class Mud:
                 opp = {"север": "юг", "юг": "север", "восток": "запад", "запад": "восток"}[d]
                 self.send_raw(opp)
                 self.emit("sys", "страх: убежали на %s — возвращаюсь (%s)" % (d, opp))
-            else:
-                nm = self.member_by_form(who)
-                if nm and nm.lower() != (NAME or "").lower():
-                    self.send_raw("идти " + d)
-                    self.emit("sys", "%s убежал на %s — иду за ним" % (nm, d))
-        m_hold = re.match(r"^(?:Вы|([А-ЯЁ][^.!]*?)) замер\S* на месте,? не в силах", clean.strip())
-        if m_hold:                                        # реальная строка: «… замерли на месте, не в силах шевельнуться!»
-            who = (m_hold.group(1) or "").strip()
-            if who and who.lower() not in ("вы", (NAME or "").lower()):
-                nm = self.member_by_form(who)
-                if nm and nm.lower() != (NAME or "").lower():
-                    self.afflict(nm, "холд")              # себя не снять: ОР кидает напарник по столбцу «Холд»
         m_cast = None
-        if clean.strip().startswith("Здесь темно"):
-            self.dark_seen = time.time()                  # клетку затемнили — clear_room скажет «слово света»
         if re.match(r"^Вы хотите (есть|пить)", clean.strip()):
             self.hunger_fix()                             # голод/жажда: насыщение
         if "не смогли удержать" in low and "выронили" in low:   # слабость выбила оружие: поднять и надеть (как #action в JMC)
@@ -1472,12 +1503,18 @@ class Mud:
             m_r = re.search(r"(тадия|зорон).*?(\d+):(\d+)", low)
             if m_r:
                 self.regen[m_r.group(1)] = int(m_r.group(2)) * 60 + int(m_r.group(3))
-        if "посох" in low and ("утратил силу" in low or "потерял силу" in low or "потеряла силу" in low
+        if re.search(r"(^|> )ваш посох", low) and ("утратил силу" in low or "потерял силу" in low or "потеряла силу" in low
                                or "погас" in low or "сила покинула" in low):
-            if time.time() - getattr(self, "staff_cast_t", 0) > 30:
-                self.staff_cast_t = time.time()
-                self.send_alias("заряжай")             # это алиас профиля, а не команда игры
-                self.emit("sys", "посох потерял силу — заряжай")
+            if NAME.lower() == "тадия" and time.time() - getattr(self, "staff_cast_t", 0) > 30:
+                self.staff_cast_t = time.time()           # посох только у друида (Тадия)
+                self.send_raw("гг ПОСОХ КОНЧИЛСЯ, ЗАРЯДИ")
+                lead = next((m for m in (self.group or {}).get("members") or [] if re.match(r"^1\s", m["name"])), None)
+                lead_nm = ((lead or {}).get("real") or (lead or {}).get("name") or "").lower()
+                if "тади" in lead_nm or "зорон" in lead_nm:
+                    self.send_alias("заряжай")             # лидер наш — заряжаем сами (алиас профиля, а не команда игры)
+                    self.emit("sys", "посох потерял силу — гг и заряжай (лидер %s)" % lead_nm)
+                else:
+                    self.emit("sys", "посох потерял силу — гг, зарядку даст лидер (%s)" % (lead_nm or "лидер неизвестен"))
         if "маг" in low and "пос" in low and "зем" in low:
             m_t = re.search(r"(\d+):(\d+)", clean)
             if m_t:
@@ -1491,6 +1528,8 @@ class Mud:
             if who and who.lower() not in ("вы", (NAME or "").lower()):   # себя не лечим: на Тадию свиток читает Зорон, на Зорона — Тадия
                 nm = self.group_member(who)
                 if nm:
+                    self.petrifying = {k: t for k, t in getattr(self, "petrifying", {}).items() if t > time.time()}
+                    self.petrifying[nm.lower()] = time.time() + 60
                     self.afflict(nm, "камен")
         # подтверждения снятия: отодвигаем следующий каст, чтобы зря не жечь фляги, свитки и освобождения
         for pat, kind in ((r"^Утраченное мастерство вернулось к (.+?)\.?$", "забв"),
@@ -1537,6 +1576,7 @@ class Mud:
             self.on_prompt(p)
             self.finish_room()
             self.finish_card()
+            self.finish_group()                              # приглашение закрывает и таблицу группы: иначе она теряется
             k = p.end()
             raw_tail = raw[len(cut_raw(raw, k)):]            # ANSI без приглашения — для лога тени
             clean, cols = clean[k:], cols[k:]
@@ -1545,7 +1585,9 @@ class Mud:
         # моб вошёл в комнату («Артиллерист I группы пришел с запада.») — землетрясение сразу, не ждём разбора комнаты
         self.mob_arrived(clean)
         # таблица группы (команды гр / группа / пгр)
-        if re.match(r"^\s+Имя\s+H\s", clean):
+        if re.match(GRP_HEAD, clean):
+            if self.grp is not None and self.grp.get("rows"):
+                self.finish_group()                          # новая таблица пришла раньше закрытия старой — не теряем её
             self.grp = {"head": clean.rstrip(), "rows": [], "t": time.strftime("%H:%M:%S")}
             return
         if self.grp is not None:
@@ -1577,8 +1619,11 @@ class Mud:
         if (fc in ("6", "b6") and clean.strip() and not clean.startswith((" ", "[")) and len(clean.strip()) < 80
                 and self.room_stage is None):            # игроки в комнате тоже бирюзовые — не путать с названием
             self.finish_room()
+            self.room_previous = self.room
             self.room = {"name": clean.strip(), "desc": [], "exits": "", "items": [], "mobs": [], "cr": 0}
             self.room_stage = "desc"
+            # бирюзовую строку запоминаем: если «[ Exits: …]» так и не придёт, это не комната, а проверка присутствия
+            self.room_raw = [(clean.rstrip(), cols[:len(clean.rstrip())], raw_tail)]
             return
         if self.room_stage == "desc":
             if clean.strip().startswith("[ Exits:"):
@@ -1586,6 +1631,7 @@ class Mud:
                 self.room_stage = "contents"
             else:
                 self.room["desc"].append(clean.strip())
+                self.room_raw.append((clean.rstrip(), cols[:len(clean.rstrip())], raw_tail))
             return
         if self.room_stage == "contents":
             if not clean.strip():
@@ -1599,19 +1645,25 @@ class Mud:
             if fc in ("3", "b3"):
                 self.room["items"].append([txt, fc])
                 if re.search(r" (летает|стоит|сидит|отдыхает|спит|лежит|сражается)[^.]*здесь", txt):
-                    self.room["cr"] += 1                    # игрок/группа окрашены как предметы, но в игровой нумерации «N.» они считаются
-            else:
-                self.room["mobs"].append([txt, fc, None, self.room["cr"]])     # [строка, цвет, подпись из карточки, место среди существ]
+                    self.room["cr"] += 1                    # игрок/группа окрашены как предметы, но в нумерации «N.» считаются
+                return
+            # содержимое клетки: существа игра отдаёт цветом b5 (или строкой «… стоит/сидит/летает … здесь/тут»)
+            if fc == "b5" or MOB_POSE.search(txt):
+                self.room["mobs"].append([txt, fc, None, self.room["cr"]])     # [строка, цвет, подпись, место среди существ]
                 self.room["cr"] += 1
+                return
+            if fc in ("6", "b6"):
+                # бирюзовое внутри содержимого: игрок в клетке (занимает номер) либо проверка присутствия
+                if re.search(r" (летает|стоит|сидит|отдыхает|спит|лежит)[^.]*здесь", txt):
+                    self.room["mobs"].append([txt, fc, None, self.room["cr"]])
+                    self.room["cr"] += 1
+                else:
+                    self.presence_feed(clean, cols, raw_tail)
+                return
+            # всё остальное — не содержимое клетки: строки «реж …», бой, касты, таблицы. Не считаем и не осматриваем.
             return
         # проверка присутствия / опасное
-        chk = self.presence.line(clean, cols, raw=raw_tail)
-        if chk:
-            self.emit("check", chk[-6:])
-            if not (self.popup_p and self.popup_p.poll() is None):       # окно поверх всех: «мол тут» / «ок»
-                auto = "1" if getattr(self.presence, "last_auto", False) else "0"
-                self.popup_p = subprocess.Popen([sys.executable, "-X", "utf8", os.path.abspath(__file__), "--popup", NAME,
-                                                 str(WEB_PORT), " | ".join(chk[-6:]), auto], creationflags=0x08000000)
+        self.presence_feed(clean, cols, raw_tail)
 
     def track_polymorph(self, old, members):
         """Полиморф: в прошлом чеке на месте N был X, теперь на месте N другое имя (и больше ничего не изменилось) — это X."""
@@ -1629,23 +1681,20 @@ class Mud:
                 for a, b in zip(prev[i1:i2], names[j1:j2]):
                     if a in names or b in prev:     # таблица сортируется по хитам — перестановка не полиморф
                         continue
-                    al[b.lower()] = al.get(a.lower(), a)
+                    if b[:1].isupper():             # имя с большой буквы — это персонаж вернулся из облика, не новый морф
+                        al.pop(a.lower(), None)
+                        continue
+                    real = al.get(a.lower(), a)     # зверь -> зверь: настоящее имя берём у прошлого облика
+                    if not real[:1].isupper():      # настоящего имени не знаем (окно перезапущено во время морфа)
+                        continue
+                    al.pop(a.lower(), None)
+                    al[b.lower()] = real
                     self.emit("sys", f"Полиморф: {b} = {al[b.lower()]}")
 
     def unmorph(self, ln):
         m = re.match(r"(\S+)( сказал\S* (?:группе|вам): )", ln)
         o = m and getattr(self, "alias", {}).get(m.group(1).lower())
         return o + ln[m.end(1):] if o else ln
-
-    def aff_ok(self, kind):
-        """Можно ли нам снимать этот аффект: УД/забвение — всегда, остальное — только когда нет Олирона."""
-        if kind in AFF_ALWAYS:
-            return True                                   # КП, УД, забвение — всегда, даже при AFF_TRIGGERS = False
-        if not AFF_TRIGGERS:
-            return False
-        if kind in AFF_ALWAYS:
-            return True
-        return not any(PALADIN in m["name"].lower() for m in (self.group or {}).get("members", []))
 
     @staticmethod
     def aff_on(v):
@@ -1658,8 +1707,19 @@ class Mud:
             return
         head = g["head"]
         cols = [(m.start(), m.group()) for m in re.finditer(r"\S+", head)]
+        vals = [(s, w) for s, w in cols[1:] if w not in ("H", "М", "M", "V", "Позиция")]
         members = []
         for row in g["rows"]:
+            # значения столбцов-аффектов: каждое слово строки — тому заголовку, с которым больше всего перекрывается
+            # (таймер «3:35» шире заголовка «Яд» и раньше резался на «3:3» в Яд и «5 Н» в соседнюю Болезнь)
+            got = {}
+            v0 = vals[0][0] - 2 if vals else len(row)
+            for t in re.finditer(r"\S+", row):
+                if t.start() < v0:
+                    continue                                  # имя, полоски хп и позиция — до первого столбца-аффекта
+                best = max(vals, key=lambda h: (min(t.end(), h[0] + len(h[1])) - max(t.start(), h[0]),
+                                                -abs((t.start() + t.end()) / 2 - (h[0] + len(h[1]) / 2))))
+                got.setdefault(best[1], t.group())
             pos_i = next((s for s, w in cols if w == "Позиция"), None)
             h_i = next((s for s, w in cols if w == "H"), 20)
             name = row[:h_i - 3].strip()
@@ -1673,22 +1733,54 @@ class Mud:
                     m["cols"][w] = next((t.group() for t in re.finditer(r"\S+", row)
                                          if t.end() > s and t.start() < s + 10), "")
                 else:
-                    seg = row[max(0, s - 1):s + len(w) + 1].strip()
-                    m["cols"][w] = seg
+                    m["cols"][w] = got.get(w, "")
             members.append(m)
+        if time.time() - getattr(self, "regen_ask_t", 0) < 5 and any(w.lower().startswith("рег") for _, w in cols[1:]):
+            self.regen_ask_t = 0                          # ответ «пгр реген»: только реген, полную таблицу не подменяем
+            al = getattr(self, "alias", {})
+            for x in members:
+                nm0 = re.sub(r"^\d+\s+", "", x["name"]).strip()
+                x["real"] = al.get(nm0.lower()) or nm0
+            self.regen_pick_table([w for _, w in cols[1:]], members)
+            return
+        if "H" not in [w for _, w in cols[1:]]:          # частичная таблица «пгр …» (прил.сил, боле здоро ряд …):
+            key = lambda x: re.sub(r"^\d+\s+", "", x["name"]).replace("*", "").strip().lower()
+            by = {key(x): x for x in (self.group or {}).get("members") or []}
+            for x in members:                            # столбцы вливаем в основную таблицу, её не подменяем
+                if key(x) in by:
+                    by[key(x)]["cols"].update(x["cols"])
+            return
         self.track_polymorph(getattr(self, "group", None), members)
         self.group = {"t": g["t"], "head": [w for _, w in cols[1:]], "members": members}
         self.grp_tbl_t = time.time()                     # когда таблица пришла (keep_group просит свежую)
         self.emit("group", self.group)
         any_ukr = False
-        me = next((x for x in members if (NAME or "").lower() in re.sub(r"^\d+\s+", "", x["name"]).strip().lower()), None)
+        al = getattr(self, "alias", {})                   # морф: имя зверя -> настоящее (track_polymorph по таблице)
+        for x in members:
+            x["real"] = al.get(re.sub(r"^\d+\s+", "", x["name"]).strip().lower()) or re.sub(r"^\d+\s+", "", x["name"]).strip()
+        lead = next((x for x in members if re.match(r"^1\s", x["name"])), None)   # помним текущего лидера группы
+        if lead:
+            self.leader_name = lead.get("real") or re.sub(r"^\d+\s+", "", lead["name"]).strip()
+        if self.paladin_name():
+            self.paladin_dispel(members)
+            return
+        me = next((x for x in members if (NAME or "").lower() in x["real"].lower()), None)
         self.self_aff = ({k: self.aff_on(me["cols"].get(k))
                           for k in ("Молч", "Холд", "Забв", "Укр", "Прокл", "Яд", "Болезнь")} if me else {})
         muted = bool(self.self_aff.get("Молч"))                    # молчим — кастовать не можем вообще
         # забвение (забыты касты), холд (не двигаемся) и УД (режет уровень и раскачку) — сначала снимаем с себя флягой
         crippled = muted or bool(self.self_aff.get("Забв")) or bool(self.self_aff.get("Холд")) or bool(self.self_aff.get("Укр"))
+        urgent = any(
+            self.aff_on(m["cols"].get(col))
+            for m in members if not m.get("ld")
+            for col in ("Молч", "Холд", "Укр", "Забв")
+        ) or any(t > time.time() for t in getattr(self, "petrifying", {}).values())
+        if urgent:
+            if getattr(self, "mass_pend", None):
+                self.mass_pend = None
+                self.send_raw("очистить")
         for m in members:
-            nm = re.sub(r"^\d+\s+", "", m["name"]).strip()
+            nm = m["real"]
             if not nm:
                 continue
             if "тади" in nm.lower():                     # в облике имя «Подгорная гнома Тадия» — приводим к своему
@@ -1699,74 +1791,30 @@ class Mud:
                 if self.self_aff.get("Укр"):
                     self.afflict(NAME, "укр")
                     any_ukr = True
-                if (m["cols"].get("Мст") or "").strip().upper() == "Д" \
-                        and time.time() >= getattr(self, "mst_t", 0):
-                    self.mst_t = time.time() + 300
-                    self.send_raw("путь рента")           # месть: мобы позовут сбежавшего и убьют — сидим в ренте
-                    self.emit("sys", "Мст=Д — ухожу в клетку ренты (путь рента)")
-                if AFF_TRIGGERS and self.aff_on(m["cols"].get("Слеп")):    # своя слепота: слово света бьёт по всем, лечим сразу
-                    self.blind_self_t = time.time()
-                    self.afflict(NAME, "слеп")
-                # яд, болезнь, проклятие и камень с себя можно снять самому (в отличие от молча/холда/забвения)
-                for col, kind in (("Яд", "яд"), ("Болезнь", "болезнь"), ("Прокл", "прокл")):
-                    if AFF_TRIGGERS and self.aff_on(m["cols"].get(col)):
-                        self.afflict(NAME, kind)
                 if (m["cols"].get("Голод") or "").strip().upper() == "Д":
                     self.hunger_fix()
                 if self.self_aff["Забв"]:
                     if not getattr(self, "self_obl_armed", False):
                         self.self_obl_armed = True
-                        threading.Timer(5.0, self.self_oblivion_check).start()
+                        threading.Timer(ROUND, self.self_oblivion_check).start()
                 else:
                     self.self_obl_armed = False
                     self.oblivion_until = 0
-                if muted and self.aff_ok("молч"):                    # себя заклинанием не снять: сначала напарник, иначе фляга
-                    partner = "зорон" if (NAME or "").lower() == "тадия" else "тадия"
-                    pm = next((x for x in members
-                               if partner in re.sub(r"^\d+\s+", "", x["name"]).strip().lower()), None)
-                    p_mute = not pm or self.aff_on(pm["cols"].get("Молч"))     # напарника нет в таблице — считаем, что не поможет
-                    self.sil_since = getattr(self, "sil_since", 0) or time.time()
-                    if p_mute:
-                        if time.time() - self.sil_since >= 10 and time.time() >= getattr(self, "bandage_t", 0):
-                            self.bandage_t = time.time() + 30
-                            self.send_raw("перевязка")
-                            self.emit("sys", "молчание: фляга не помогла — перевязка")
-                        elif time.time() >= getattr(self, "mol_flask_t", 0):
-                            self.mol_flask_t = time.time() + 10
-                            self.send_raw("осуш фля.раз")             # напарник тоже молчит — фляга снимает молчание с себя
-                            self.emit("sys", "молчание: напарник тоже молчит — осуш фля.раз")
-                    elif time.time() - self.sil_since >= 15 and time.time() >= getattr(self, "mol_flask_t", 0):
-                        self.mol_flask_t = time.time() + 10              # напарник свободен, но за 15 с не снял — пьём сами
-                        self.send_raw("осуш фля.раз")
-                        self.emit("sys", "молчание: напарник не снял за 15 с — осуш фля.раз")
-                else:
-                    self.sil_since = 0
                 # холд с себя не снимаем: ор от напарника (Тадия <-> Зорон) или «свободная воля» паладина
+                self.self_flask(m, members)
                 continue
-            # порядок = приоритет: забвение, холд, молчание, проклятие, болезнь.
-            # Себя не трогаем — с напарником снимаем друг с друга (см. afflict), на остальных согрупниках — кто успеет.
-            if crippled:                                  # пока хромаем сами, касты по другим не пройдут — сначала флягу
-                continue
-            if self.aff_on(m["cols"].get("Забв")):
+            if re.match(r"^1\s", m["name"]):              # лидер всегда под номером 1; молчим — перевязка (умение) ему
+                self.leader_free(nm, m)
+            self.partner_free(nm, m)                      # напарник в холде/молчании: Зорон Тадии перевязку, Тадия Зорону ор
+            if self.aff_on(m["cols"].get("Забв")) and (
+                not crippled or (self.flask_target(nm, m) and not (muted or self.self_aff.get("Холд")))
+            ):
                 self.afflict(nm, "забв")
+            if crippled:
+                continue
             if (m["cols"].get("Голод") or "").strip().upper() == "Д":
                 self.hunger_fix(nm)                       # голоден согрупник — насыщение на него
-            if self.aff_on(m["cols"].get("Холд")):
-                self.afflict(nm, "холд")
-            if self.aff_on(m["cols"].get("Молч")):
-                self.afflict(nm, "молч")
-            if self.aff_on(m["cols"].get("Прокл")):
-                self.afflict(nm, "прокл")
-            if self.aff_on(m["cols"].get("Болезнь")):
-                self.afflict(nm, "болезнь")               # повторяем, пока в столбце не станет Н
-            pol = (m["cols"].get("Пол") or m["cols"].get("Полиморф") or "").strip()
-            m_pol = re.match(r"^(\d{1,3}):(\d{2})$", pol)   # длительность морфа: 0:18 / 00:18
-            if m_pol:
-                pol_s = int(m_pol.group(1)) * 60 + int(m_pol.group(2))
-            elif pol.isdigit():
-                pol_s = int(pol)
-            else:
-                pol_s = None
+            pol_s = self.pol_secs(m)                      # длительность морфа: 0:18 / 18
             if pol_s is not None:
                 if not hasattr(self, "poly_now"):
                     self.poly_now = {}
@@ -1775,18 +1823,18 @@ class Mud:
                 if self.poly_now.get(nm.lower()) is None:     # морф только прилетел: запоминаем его градацию
                     self.poly_init[nm.lower()] = pol_s
                 self.poly_now[nm.lower()] = pol_s
-                if self.aff_ok("поли") and self.poly_init.get(nm.lower(), pol_s) <= 20:   # градация <= 6 (<= 20 с) — развеивается
-                    self.afflict(nm, "поли")
-                    if not hasattr(self, "poly_flask"):
-                        self.poly_flask = {}
-                    if not self.poly_flask.get(nm.lower()):
-                        self.poly_flask[nm.lower()] = True
-                        threading.Thread(target=self.poly_flask_loop, args=(nm,), daemon=True).start()
-                # больше 20 с (градация > 6) — не развеивается, ждём
+                if self.poly_init.get(nm.lower(), pol_s) <= 20:   # градация <= 6 (<= 20 с) — пробуем рм; больше 20 с — ждём
+                    self.morph_try(m, nm)
             else:
                 if hasattr(self, "poly_now"):
                     self.poly_now[nm.lower()] = None
                 getattr(self, "poly_init", {}).pop(nm.lower(), None)
+                getattr(self, "poly_try", {}).pop(nm.lower(), None)
+        if not urgent:
+            self.debuff_mass(members, me)
+        if not getattr(self, "cols_logged", False) and members:
+            self.cols_logged = True
+            self.emit("sys", "столбцы группы: " + " ".join(w for _, w in cols[1:]))   # видно, каких дебафф-столбцов нет
         if not any_ukr:
             self.soul_until = 0
         # авто-призыв выключен: когда напарник уехал реколом по делам, призыв только мешает
@@ -1804,6 +1852,12 @@ class Mud:
 
     def finish_room(self):
         stage, self.room_stage = self.room_stage, None       # сбрасываем сразу: сбой ниже не оставит комнату «открытой» навсегда
+        if stage == "desc":
+            self.room = self.room_previous
+        if stage != "contents" and self.room_raw:            # «комната» без «[ Exits: …]» — это не комната, а строки проверки
+            raw, self.room_raw = self.room_raw, []
+            for txt, rcols, rraw in raw:                     # проверка приходит цветом имени комнаты — до Presence иначе не дойдёт
+                self.presence_feed(txt, rcols, rraw)
         if stage == "contents" and self.room:                # без «[ Exits: …]» это не комната (бирюзовая реплика чата и т.п.)
             self.room["desc"] = " ".join(x for x in self.room["desc"] if x)
             self.room_seq = getattr(self, "room_seq", 0) + 1
@@ -1811,7 +1865,7 @@ class Mud:
             self.room["seq"] = self.room_seq
             self.room["vnum"] = (self.cur or {}).get("vnum")
             for m in self.room["mobs"]:
-                m[2] = mob_label(m[0])
+                m[2] = mob_label(m[0], self.cur_zone())
             self.emit("room", self.room)
             if (self.cur or {}).get("vnum") == "503015" and not getattr(self, "spirit_q", False):
                 self.spirit_q = True                     # квест у духа: только когда реально зашли в его клетку
@@ -1820,7 +1874,20 @@ class Mud:
             if self.autolook:
                 self.queue_unknown(self.room["mobs"])
             self.auto_fight(self.room["mobs"])
+            self.auto_quake(self.room["mobs"])               # автокаст: мобов в клетке агрим сразу, не ждём раунда/боя
+        self.room_raw = []                                  # к следующей комнате — с чистого листа
         self.room_stage = None
+
+    def presence_feed(self, clean, cols, raw):
+        """Строка игры -> детектор проверки присутствия; при тревоге открываем окно «мол тут» (автопроверка)."""
+        chk = self.presence.line(clean, cols, raw=raw)
+        if not chk:
+            return
+        self.emit("check", chk[-6:])
+        if not (self.popup_p and self.popup_p.poll() is None):       # окно поверх всех: «мол тут» / «ок»
+            auto = "1" if getattr(self.presence, "last_auto", False) else "0"
+            self.popup_p = subprocess.Popen([sys.executable, "-X", "utf8", os.path.abspath(__file__), "--popup", NAME,
+                                             str(WEB_PORT), " | ".join(chk[-6:]), auto], creationflags=0x08000000)
 
     def resolve_by_name(self, name):
         """Строка моба в комнате по имени из карточки (карточка может быть без строки в тексте)."""
@@ -1888,72 +1955,484 @@ class Mud:
         nm = self.member_by_form(name)
         if nm:
             self.aff_t[(nm.lower(), kind)] = now
+            if kind == "камен":
+                getattr(self, "petrifying", {}).pop(nm.lower(), None)
 
-    def afflict(self, name, kind):
-        """Снятие аффекта: молч/холд — осв.разу, забвение — раз.маг, прокл — обр.очищ, болезнь — сло.жи, камень — свиток."""
-        if not self.aff_ok(kind):
-            return                                        # выключено или Олирон снимает сам
-        if kind in ("молч", "холд", "забв") and (NAME or "").lower() in (name or "").lower():
-            return                                        # с себя не снять: снимает напарник (Тадия <-> Зорон)
+    def group_poll(self):
+        """Тадия/Зорон: «гр» каждые ROUND/2 (1.25 с), пока мы в группе (таблица приходила за последние 60 с).
+        Команда «группа» в режиме «форс» идёт без очереди и задержки (справка РЕЖИМ). Таймер окна браузера (галочка
+        «обновлять каждый раунд») остаётся, но на нём держаться нельзя: свёрнутое окно Chrome замедляет."""
+        if self.state != "game" or ((NAME or "").lower() not in ("тадия", "зорон") and not self.paladin_name()):
+            return
+        now = time.time()
+        if now < getattr(self, "gp_t", 0) or now - getattr(self, "grp_tbl_t", 0) > 60 \
+                or len((self.group or {}).get("members") or []) < 2:
+            return                                        # не в группе: «Вы не в группе» не спамим
+        self.gp_t = now + ROUND / 2
+        self.send_raw("гр")
+
+    def paladin_name(self):
+        return getattr(self.profile, "vars", {}).get("ПаладинИмя", "").strip()
+
+    def paladin_shelter_line(self, raw_line, prompt):
+        line = raw_line.strip()
+        if line == "Убежище, окружавшее вас, сверкнуло последний раз и исчезло.":
+            self.paladin_shelter_cooldown = time.monotonic() + 5
+            self.paladin_shelter_checked = False
+            self.paladin_shelter_pending = None
+            self.paladin_shelter_result = None
+            return
+
+        pending = getattr(self, "paladin_shelter_pending", None)
+        if pending is None:
+            return
+        if line == "Аффекты:" and not self.card_lines:
+            pending["reading"] = True
+            return
+        if not pending["reading"]:
+            return
+        if prompt:
+            self.paladin_shelter_result = pending["active"]
+            self.paladin_shelter_pending = None
+        elif raw_line.startswith("   ") and line:
+            if re.search(r"(?<![а-яё])убежище тела(?![а-яё])", line, re.I):
+                pending["active"] = True
+        elif line:
+            self.paladin_shelter_pending = None         # прерванный список не подтверждает отсутствие бафа
+
+    def paladin_shelter_keep(self):
+        now = time.monotonic()
+        wall_time = time.time()
+        members = (self.group or {}).get("members", [])
+        nearby = [m for m in members if not m.get("ld") and m["cols"].get("Рядом") == "Д"]
+        group_fighting = wall_time - getattr(self, "grp_tbl_t", 0) < 2 * ROUND and any(
+            m["cols"].get("Позиция", "").startswith("Сраж") for m in nearby
+        )
+        if self.st.get("fight") or group_fighting:
+            self.paladin_shelter_quiet = None
+            self.paladin_shelter_checked = False
+            self.paladin_shelter_pending = None
+            self.paladin_shelter_result = None
+            return
+        quiet = getattr(self, "paladin_shelter_quiet", None)
+        if quiet is None:
+            self.paladin_shelter_quiet = now
+            return
+        if (now - quiet < 2 * ROUND or now < getattr(self, "paladin_shelter_cooldown", 0)
+                or getattr(self, "paladin_shelter_checked", False)):
+            return
+
+        result = getattr(self, "paladin_shelter_result", None)
+        if result is True:
+            self.paladin_shelter_checked = True
+            self.paladin_shelter_result = None
+            return
+        me = next((m for m in members if norm_line(m.get("real", "")) == norm_line(self.paladin_name())), None)
+        if (me and any(self.aff_on(me["cols"].get(col)) for col in ("Холд", "Молч", "Пол", "Укр"))
+                or wall_time < getattr(self, "paladin_blocked_until", 0)
+                or wall_time < getattr(self, "paladin_cast", (None, 0))[1]
+                or any(self.aff_on(m["cols"].get(col)) for m in nearby for col in ("Холд", "Молч"))):
+            # После срочных действий спрашиваем состояние заново.
+            self.paladin_shelter_result = None
+            self.paladin_shelter_pending = None
+            return
+        if result is False:
+            self.paladin_shelter_checked = True
+            self.paladin_shelter_result = None
+            self.send_raw("убежище тела")
+            self.emit("sys", "Паладин: после боя включаю убежище тела.")
+        elif now >= getattr(self, "paladin_shelter_next_check", 0):
+            self.paladin_shelter_next_check = now + 2 * ROUND
+            self.paladin_shelter_pending = {"reading": False, "active": False}
+            self.send_raw("аффекты")
+
+    def paladin_urgent_line(self, line):
+        hit = re.match(r"^(.+?) (?:замер[а-я]* на месте, не в силах шевельнуться|потерял[аио]? способность разговаривать)[.!]?$", line)
+        if not hit:
+            return
+        kind = "Холд" if "шевельнуться" in line else "Молч"
+        target = self.member_by_form(hit[1])
+        if norm_line(hit[1]) in ("вы", "вас", "вам") or (target and norm_line(target) == norm_line(self.paladin_name())):
+            self.paladin_blocked_until = time.time() + ROUND
+            return
+        if not target:
+            return
+        members = (self.group or {}).get("members", [])
+        row = next((m for m in members if norm_line(m.get("real", "")) == norm_line(target)), None)
+        if row and not row.get("ld") and row["cols"].get("Рядом") == "Д":
+            self.paladin_dispel(members, urgent=True)
+
+    def paladin_dispel(self, members, urgent=False):
+        now = time.time()
+        key = norm_line(self.paladin_name())
+        me = next((m for m in members if key and norm_line(m.get("real", "")) == key), None)
+        if not me or me.get("ld") or now < getattr(self, "paladin_blocked_until", 0):
+            return
+        if any(self.aff_on(me["cols"].get(col)) for col in ("Молч", "Холд", "Забв", "Пол", "Укр")):
+            return
+        nearby = [m for m in members if not m.get("ld") and (m is me or m["cols"].get("Рядом") == "Д")]
+        active = lambda *cols: any(self.aff_on(m["cols"].get(c)) for m in nearby for c in cols)
+        priority = urgent or active("Холд", "Молч")
+        last_kind, ready = getattr(self, "paladin_cast", (None, 0))
+        if now < ready and (not priority or last_kind == "Свободная воля"):
+            return
+        if priority:
+            name, command = "Свободная воля", "к своб.вол"
+            self.send_raw("очистить")
+            self.send_raw("вст")
+        else:
+            if me["cols"].get("Позиция") in ("Сидит", "Лежит", "Спит", "Отдыхает"):
+                return
+            if active("Прокл"):
+                name, command = "Обряд очищения", "к обр.очищ"
+            elif active("Яд", "Болезнь"):
+                name, command = "Слово жизни", "к слов.жи"
+            elif active("Слеп"):
+                name, command = "Слово света", "к слов.свет"
+            else:
+                return
+        self.paladin_cast = (name, now + ROUND)
+        self.send_raw(command)
+        self.emit("sys", f"Паладин: {name}")
+
+    @staticmethod
+    def tnum(m, nm):
+        """Цель каста: имя; номер из таблицы группы — только у морфа (в таблице имя зверя, а номер тот же;
+        справка ГРУППА: номер годится вместо имени в любой команде)."""
+        shown = re.sub(r"^\d+\s+", "", m["name"]).strip()
+        mm = re.match(r"^(\d+)", m["name"])
+        return mm.group(1) if mm and nm and nm.lower() not in shown.lower() else nm
+
+    def morph_try(self, m, nm):
+        """Морф <= 20 с (градация <= 6): «рм» по номеру в группе. Морф дольше 20 с не трогаем (finish_group вызывает
+        только короткие). Себе не кидаем — на себе фляга (self_flask)."""
+        me = (NAME or "").lower()
+        if me not in ("тадия", "зорон"):
+            return
+        pt = getattr(self, "poly_try", None)
+        if pt is None:
+            pt = self.poly_try = {}
+        key = nm.lower()
+        now = time.time()
+        st = pt.get(key)
+        if not st or now - st["t0"] > 60:                   # прошлый морф с таким именем давно кончился
+            st = pt[key] = {"t0": now, "n": 0, "last": 0}
+        # nm — настоящее имя (морф опознаётся по таблице: track_polymorph). Напарник в морфе — кидаю я, два раза;
+        # третий — Тадия сразу, Зорон через раунд, по разу (вместе — «пару раз»)
+        partner = ("зорон" if me == "тадия" else "тадия") in key
+        lead = re.match(r"^1\s", m["name"]) is not None   # морф на лидере — его «!команды» никто не исполнит
+        limit, wait = (2, 0) if partner else (2 if lead else 1, 0 if me == "тадия" else ROUND)
+        if st["n"] >= limit or now - st["t0"] < wait or now - st["last"] < ROUND:
+            return
+        st["n"] += 1
+        st["last"] = now
+        self.emit("sys", "морф у %s — рм (%d)" % (nm, st["n"]))
+        self.send_raw("очистить")
+        self.send_raw("к раз.маг " + self.tnum(m, nm))
+
+    @staticmethod
+    def pol_secs(m):
+        """Длительность морфа из столбца «Пол» («0:18» / «18»), иначе None."""
+        pol = (m["cols"].get("Пол") or m["cols"].get("Полиморф") or "").strip()
+        mm = re.match(r"^(\d{1,3}):(\d{2})$", pol)
+        return int(mm.group(1)) * 60 + int(mm.group(2)) if mm else (int(pol) if pol.isdigit() else None)
+
+    def oliron_ok(self, members):
+        """Олирон в группе и может снимать: не ЛД, не в холде/молчании/забвении/УД, не в морфе."""
+        o = next((x for x in members if PALADIN in x.get("real", x["name"]).lower()), None)
+        if not o or o.get("ld"):
+            return False
+        return not any(self.aff_on(o["cols"].get(c)) for c in ("Холд", "Молч", "Забв", "Укр", "Пол"))
+
+    def self_flask(self, m, members):
+        """Своё, когда сам ничего не скастую. Фляга разрушения заклинаний (`осуш фля.раз`) = «рм» на себя — дорогая,
+        только после того, как напарник не помог за раунд (как с забвением, см. self_oblivion_check):
+        - морф <= 20 с (в морфе ни заклинаний, ни умений — справка ПОЛИМОРФ): раунд ждём «рм <номер>» от напарника,
+          потом фляга раз в раунд, пока не спадёт;
+        - молчание у Тадии (касты не уходят): раунд — перевязка/ор от Зорона (partner_free), второй раунд — перевязка
+          себе (кд 30 с), третий — фляга. Молчание у Зорона — его умения работают, снимает Тадия «ор», фляги не тратим.
+        Проклятие — не флягой, а «сп» (debuff_mass). В холде ничего не можем."""
+        if self.aff_on(m["cols"].get("Холд")):
+            return
+        now = time.time()
+        me = (NAME or "").lower()
+        ps = self.pol_secs(m)
+        if ps is not None:
+            self.poly_init = getattr(self, "poly_init", {})
+            self.poly_init.setdefault(me, ps)
+        else:
+            getattr(self, "poly_init", {}).pop(me, None)
+        morph = ps is not None and getattr(self, "poly_init", {}).get(me, ps) <= 20
+        mute = me == "тадия" and self.aff_on(m["cols"].get("Молч"))
+        if not (morph or mute):
+            self.sf_since = 0
+            return
+        self.sf_since = getattr(self, "sf_since", 0) or now
+        age = now - self.sf_since
+        if age < ROUND or now < getattr(self, "sf_t", 0):
+            return                                        # первый раунд — ждём напарника
+        self.sf_t = now + ROUND
+        if mute and not morph and age < 2 * ROUND:
+            if now >= getattr(self, "bandage_t", 0):
+                self.bandage_t = now + 30                 # кд 30 с; «Вы вновь можете использовать умение 'перевязка'» сбросит
+                self.emit("sys", "молчание: Зорон не снял за раунд — перевязка себе")
+                self.send_raw("очистить")
+                self.send_raw("вст")
+                self.send_raw("перевязка")
+            return
+        self.emit("sys", "на мне %s, за раунд не сняли — осуш фля.раз" % ("морф" if morph else "молчание"))
+        self.send_raw("очистить")
+        self.send_raw("вст")
+        self.send_raw("осуш фля.раз")
+
+    def partner_free(self, nm, m):
+        """Напарник (не лидер — лидера ведёт leader_free) в холде/молчании: «ор» раз в раунд (у ор нет кд).
+        Олирон в строю — мы на подсосе: даём ему раунд на «свободную волю», кастуем только если столбец не очистился.
+        Перевязка (кд 30 с — потом полминуты без подстраховки) — только если сам кастовать не могу (молчу/забвение)."""
+        me = (NAME or "").lower()
+        if me not in ("тадия", "зорон") or ("зорон" if me == "тадия" else "тадия") not in nm.lower() \
+                or re.match(r"^1\s", m["name"]) or m.get("ld"):
+            return
+        if not (self.aff_on(m["cols"].get("Холд")) or self.aff_on(m["cols"].get("Молч"))):
+            self.partner_bad = None
+            return
+        sa = getattr(self, "self_aff", None) or {}
+        now = time.time()
+        if self.oliron_ok((self.group or {}).get("members") or []):   # паладин в группе — мы на подхвате
+            pb = getattr(self, "partner_bad", None)
+            if not pb or pb[0] != nm:
+                self.partner_bad = (nm, now)
+                return
+            if now - pb[1] < ROUND:
+                return
+        else:
+            self.partner_bad = None
+        if sa.get("Холд") or now < getattr(self, "partner_t", 0):
+            return
+        self.partner_t = now + ROUND
+        if not (sa.get("Молч") or sa.get("Забв")):
+            self.emit("sys", "%s в холде/молчании — ор" % nm)
+            self.send_raw("очистить")
+            self.send_raw("вст")
+            self.send_raw("к осв.разу " + self.tnum(m, nm))
+        elif now >= getattr(self, "bandage_t", 0):
+            self.bandage_t = now + 30
+            self.emit("sys", "%s в холде/молчании, я кастовать не могу — перевязка" % nm)
+            self.send_raw("очистить")
+            self.send_raw("вст")
+            self.send_raw("перевязка " + self.tnum(m, nm))
+
+    def debuff_mass(self, members, me_row):
+        """Слепота, проклятие, болезнь/яд на группе: массовое снятие по столбцам. Олирона нет или он выбит — сразу;
+        Олирон в строю — только то, что он не снял за 2 раунда (подстраховка).
+        Каст к персонажу не привязан: активные дебаффы по приоритету, Тадия берёт первый, Зорон — второй (каждый свой,
+        не оба одно). Дебафф один — Тадия, Зорон резервом через раунд. Напарник молчит/в холде/нет его — беру по очереди сам.
+        Не чаще раза в раунд, «очистить; вст» перед кастом."""
+        me = (NAME or "").lower()
+        if me not in ("тадия", "зорон"):
+            return
+        able = [n for n in ("тадия", "зорон")
+                if any(n in x.get("real", "").lower() and not x.get("ld")
+                       and not self.aff_on(x["cols"].get("Молч")) and not self.aff_on(x["cols"].get("Холд")) for x in members)]
+        if me not in able:
+            return                                        # молчим/в холде — не скастуем
+        now = time.time()
+        seen = getattr(self, "dm_seen", None)
+        if seen is None:
+            seen = self.dm_seen = {}
+        olo = self.oliron_ok(members)                     # Олирон в строю — снимает он, мы подстраховываем
+        act = []
+        mp = getattr(self, "mass_pend", None)
+        for cols_, kind, cmd in ((("Прокл",), "прокл", "к обр.очищ"),
+                                 (("Болезнь", "Яд"), "жизнь", "к слов.жи"),
+                                 (("Слеп",), "слеп", "к слов.свет")):
+            if any(self.aff_on(x["cols"].get(c)) for x in members for c in cols_):
+                seen.setdefault(kind, now)
+                act.append((kind, cmd))
+            else:
+                seen.pop(kind, None)
+                if mp and mp[0] == kind and now - mp[1] < 8:   # столбец чист, а наш каст ещё не произнесён — снял кто-то другой
+                    self.mass_pend = mp = None
+                    self.send_raw("очистить")
+                    self.emit("sys", "%s сняли раньше нас — %s отменил (очистить)" % (kind, cmd))
+        base = 2 * ROUND if olo else 0    # у Олирона кривая очередь (24.11: болезнь висела ~20 с и спала сама) — подстраховка
+        act = [a for a in act if now - seen[a[0]] >= base]
+        if not act or now < getattr(self, "dm_t", 0):
+            return
+        if len(able) == 1:
+            pick, wait = act[0], base                     # я один — по приоритету
+        elif me == "тадия":
+            pick, wait = act[0], base
+        else:                                             # Зорон: второй дебафф или резерв первого (на раунд позже Тадии)
+            pick, wait = (act[1], base) if len(act) > 1 else (act[0], base + ROUND)
+        if now - seen[pick[0]] < wait:
+            return
+        self.dm_t = now + ROUND
+        self.emit("sys", "дебафф %s у группы — %s" % pick)
+        self.send_raw("очистить")
+        self.send_raw("вст")
+        self.send_raw(pick[1])
+        self.mass_pend = (pick[0], now)
+
+    def leader_free(self, nm, m):
+        """Лидер (№1 в группе) в холде или молчании дольше раунда (2.5 с) — «ор» ему: он не шлёт команды через фк, группа тупит.
+        Тадия первая, Зорон — резерв на раунд позже (окна не связаны: второй просто видит чистый столбец и молчит)."""
+        me = (NAME or "").lower()
+        if me not in ("тадия", "зорон") or m.get("ld"):
+            return
+        now = time.time()
+        if not (self.aff_on(m["cols"].get("Холд")) or self.aff_on(m["cols"].get("Молч"))):
+            self.lead_bad = None
+            return
+        lb = getattr(self, "lead_bad", None)
+        if not lb or lb[0] != nm:
+            self.lead_bad = (nm, now)                     # впервые увидели у этого лидера
+            return
+        wait = ROUND * (2 if (me == "зорон" and "тади" not in nm.lower()) else 1)   # резерв — на раунд позже Тадии
+        if self.oliron_ok((self.group or {}).get("members") or []):
+            wait += ROUND                                 # паладин в группе — даём ему раунд на «свободную волю»
+        if now - lb[1] < wait or now < getattr(self, "lead_or_t", 0):
+            return
+        sa = getattr(self, "self_aff", None) or {}
+        if sa.get("Холд"):
+            return                                        # сами в холде — ничего не можем, снимет напарник
+        self.lead_or_t = now + ROUND                      # раз в раунд, пока в таблице холд/молчание не ушли
+        if sa.get("Молч") or sa.get("Забв"):              # молчим / касты забыты — умение перевязка (кд 30 с – 3 мин)
+            if now < getattr(self, "bandage_t", 0):
+                return
+            self.bandage_t = now + 30
+            self.emit("sys", "лидер %s в холде/молчании, я не могу кастовать — перевязка ему" % nm)
+            self.send_raw("очистить")
+            self.send_raw("вст")
+            self.send_raw("перевязка " + self.tnum(m, nm))
+            return
+        self.emit("sys", "лидер %s в холде/молчании — ор" % nm)
+        self.send_raw("очистить")
+        self.send_raw("вст")
+        self.send_raw("к осв.разу " + self.tnum(m, nm))   # по номеру: у морфа имя другое, номер тот же
+
+    def flask_target(self, name, row=None):
+        partner = {"тадия": "зорон", "зорон": "тадия"}.get((NAME or "").lower())
+        if not partner or name.lower() != partner:
+            return False
+        if row is None:
+            row = next((m for m in (self.group or {}).get("members", [])
+                        if m.get("real", "").lower() == partner), None)
+        return bool(row and not row.get("ld") and not self.aff_on(row["cols"].get("Холд")))
+
+    def afflict(self, name, kind, late=False):
+        """То, что снимаем всегда, при любом Олироне: КП — свиток на согрупника, УД — микстура на себе, забвение — рм
+        на согрупника (на себе — фляга, self_oblivion_check). Остальное — debuff_mass, leader_free, morph_try, self_flask."""
+        if kind == "забв" and (NAME or "").lower() in (name or "").lower():
+            return                                        # с себя рм не снять: снимает напарник (Тадия <-> Зорон)
         key = (name.lower(), kind)
         now = time.time()
-        # болезнь держим до «Н» в столбце — повторяем почаще; остальное — раз в несколько секунд
-        window = {"болезнь": 4, "молч": 6, "холд": 6, "забв": 8, "камен": 6}.get(kind, 15)
+        # КП и забвение на третьем: Тадия сразу, Зорон — резервом через раунд, если подтверждения снятия («заполнила…»,
+        # «мастерство вернулось…») за это время не пришло; без этого оба клиента жгли бы по свитку/рм на одну цель
+        if kind in ("камен", "забв") and not late and (NAME or "").lower() == "зорон" and "тади" not in name.lower():
+            pend = getattr(self, "stag_pend", None)
+            if pend is None:
+                pend = self.stag_pend = set()
+            if key not in pend and now - getattr(self, "aff_t", {}).get(key, 0) >= 8:
+                pend.add(key)
+                def _late(k=key, t0=now, nm=name, kd=kind):
+                    time.sleep(ROUND)
+                    self.stag_pend.discard(k)
+                    if getattr(self, "aff_t", {}).get(k, 0) <= t0:      # не подтверждено — снимаем сами
+                        self.afflict(nm, kd, late=True)
+                threading.Thread(target=_late, daemon=True).start()
+            return
+        window = {"забв": 8, "камен": 6}.get(kind, 15)    # повтор, если подтверждения снятия так и не пришло
         if now - getattr(self, "aff_t", {}).get(key, 0) < window:
             return
         if not hasattr(self, "aff_t"):
             self.aff_t = {}
         self.aff_t[key] = now
         self.emit("sys", f"аффект: {kind} у {name} — снимаю")
-        if kind in ("молч", "холд"):
-            self.send_raw("очистить")
-            self.send_raw("вст")
-            self.send_raw("перевязка " + name)            # молчание/холд снимает перевязка согрупника
-            self.send_raw("к осв.разу " + name)           # и ОР — только согрупником, не собой
-        elif kind == "слеп":
-            self.send_raw("к слов.свет")                 # массовая «лечить слепоту»
-        elif kind == "камен":
+        if kind == "камен":
             if (NAME or "").lower() in (name or "").lower():
                 return                                    # своё КП снимет свиток сам через минуту
             self.send_raw("очистить")
             self.send_raw("вст")
             self.send_raw("зач камней " + name)          # свиток заклинателя камней — на согрупника
-        elif kind == "прокл":
-            self.send_raw("к об.оч")
-        elif kind in ("яд", "болезнь"):
-            self.send_raw("к сло.жи")
-        elif kind == "поли":
-            self.send_raw("к ра.маг " + name)             # длительность морфа — из столбца группы (см. finish_group)
         elif kind == "укр":
-            self.send_raw("очистить")
-            self.send_raw("вст")
             self.soul_until = time.time() + 50
             self.soul_cmd = "осуш ми.освоб"              # УД снимается микстурой освобождения
-            threading.Thread(target=self.soul_loop, daemon=True).start()
+            if not getattr(self, "soul_busy", False):     # один цикл на персонажа: повторный вызов только продлевает
+                self.soul_busy = True
+                threading.Thread(target=self.soul_loop, daemon=True).start()
         elif kind == "забв":
+            if self.flask_target(name) and (self.st.get("fight") or self.self_aff.get("Забв") or self.self_aff.get("Укр")):
+                self.send_raw("ск " + name.lower() + " !осуш фляг.раз")
+                return
+            self.send_raw("очистить")
+            self.send_raw("вст")
             self.send_raw("к раз.маг " + name)            # если за раунд не сняли — сам пьёт флягу (см. self_oblivion_check)
 
     def soul_loop(self):
-        """Украдена душа: микстура освобождения каждые 0.5 с, пока душа не вернётся (столбец «Укр» не станет Н)."""
-        cmd = getattr(self, "soul_cmd", "осуш ми.освоб")
-        while time.time() < getattr(self, "soul_until", 0):
-            self.send_raw(cmd)
-            time.sleep(0.5)
-        self.emit("sys", "душа вернулась — осв больше не осушаю")
+        """Украдена душа: «очистить; осуш ми.освоб» раз в секунду (правило пользователя 15.11), пока не придёт
+        «жизненная сила вернулась» (soul_until = 0) или не кончатся 50 с. Микстура 90%: в среднем 1.1 штуки, предела по числу нет.
+        shortcut: пауза 1 с — задержки у микстуры нет (слова пользователя 24.11), точное значение проверить в игре."""
+        try:
+            first = True
+            while time.time() < getattr(self, "soul_until", 0):
+                self.send_raw("очистить")                 # очередь пуста, микстура встаёт первой, лишние не копятся
+                if first:
+                    self.send_raw("вст")
+                    first = False
+                self.send_raw(getattr(self, "soul_cmd", "осуш ми.освоб"))
+                end = time.time() + 1.0
+                while time.time() < end and time.time() < getattr(self, "soul_until", 0):
+                    time.sleep(0.1)
+            self.send_raw("очистить")                     # сбросить недопитые микстуры из очереди
+            self.emit("sys", "душа вернулась (или 50 с) — осв больше не осушаю")
+        finally:
+            self.soul_busy = False
+
+    def oblivion_arm(self):
+        """Забвение на мне (строка «Вы потеряли часть своего мастерства»): через раунд проверяем, снял ли напарник рм."""
+        if not getattr(self, "self_obl_armed", False):
+            self.self_obl_armed = True
+            self.obl_line_t = time.time()
+            threading.Timer(ROUND, self.self_oblivion_check).start()
 
     def self_oblivion_check(self):
-        """Своё забвение: если за раунд его не сняли — осуш фля.раз, пока мастерство не вернётся."""
-        if not (getattr(self, "self_aff") or {}).get("Забв"):
+        """Своё забвение: напарник кидает рм сразу; если за раунд не сняли — «очистить; вст; осуш фля.раз» раз в раунд,
+        пока мастерство не вернётся (строка «Утраченное мастерство вернулось…» или столбец «Забв» чистый)."""
+        sa = getattr(self, "self_aff", None) or {}
+        if not sa.get("Забв") and time.time() - getattr(self, "obl_line_t", 0) > 2 * ROUND:
+            self.self_obl_armed = False                   # ни таблица, ни свежая строка забвения не подтверждают
             return
         self.emit("sys", "забвение не сняли за раунд — осуш фля.раз")
         self.oblivion_until = time.time() + 60
-        threading.Thread(target=self.oblivion_loop, daemon=True).start()
+        if not getattr(self, "obl_busy", False):
+            self.obl_busy = True
+            threading.Thread(target=self.oblivion_loop, daemon=True).start()
+
+    def drink_oblivion_flask(self):
+        sa = getattr(self, "self_aff", {})
+        if sa.get("Холд") or sa.get("Укр"):
+            return
+        now = time.time()
+        if not sa.get("Забв") and now - getattr(self, "obl_line_t", 0) > 2 * ROUND:
+            return
+        if now < getattr(self, "obl_flask_at", 0):
+            return
+        self.obl_flask_at = now + ROUND
+        self.send_raw("осуш фляг.раз")
 
     def oblivion_loop(self):
-        while time.time() < getattr(self, "oblivion_until", 0):
-            self.send_raw("осуш фля.раз")
-            time.sleep(2.0)
-        self.emit("sys", "забвение: мастерство вернулось, флягу больше не пью")
+        try:
+            while time.time() < getattr(self, "oblivion_until", 0):
+                if time.time() >= getattr(self, "obl_flask_at", 0):
+                    self.drink_oblivion_flask()
+                end = time.time() + ROUND
+                while time.time() < end and time.time() < getattr(self, "oblivion_until", 0):
+                    time.sleep(0.1)
+            self.emit("sys", "забвение: мастерство вернулось, флягу больше не пью")
+        finally:
+            self.obl_busy = False
+            self.self_obl_armed = False
 
     def partner_in_group(self):
         partner = "зорон" if NAME.lower() == "тадия" else "тадия"
@@ -2049,11 +2528,17 @@ class Mud:
                 continue                                     # трупы — не живые мобы
             if "дух потерянной святыни" in line.lower():      # дух у алтаря — не враг, его не бьём
                 continue
-            if self.is_ours(line) or self.peaceful(line):
-                continue
+            if self.is_ours(line, by_charm_name=False) or self.peaceful(line):
+                continue                                     # чармис — по пометке «(очарован)» в строке
+            if norm_line(line) in self.not_enemy:
+                continue                                     # осмотр дважды не дал карточки — это не моб (кираса, барьер, чармис)
             core = re.sub(r"\s*\(.*?\)|\s*\.\.\..*$", "", line).strip()
             if re.search(r"\s[А-ЯЁ][а-яё]+(,| (стоит|сидит|летает|отдыхает|спит|лежит|сражается)\b)", core) and "здесь" in core:
                 continue
+            # моб — только строка существа («… стоит/летает … здесь/тут») или строка из карточек; события
+            # («Вам лучше встать на ноги!», «Зорон замотал головой…», название клетки) в список попадают, но это не мобы
+            if not ((len(m) > 2 and m[2]) or mob_label(line) or MOB_POSE.search(core)):
+                continue                                     # моб = есть подпись из карточки или строка существа «… здесь/тут»
             out.append(m)
         return out
 
@@ -2093,16 +2578,6 @@ class Mud:
                 self.send_raw("пгр боле здоро ряд пози холд молч слеп яд")
         self.bot_say("напарник так и не рядом — иду дальше")
 
-    def dark_fix(self):
-        """«Здесь темно» (слово тьмы): в темноте труп не обобрать — слово света."""
-        if (self.cur or {}).get("area", "") not in ZONE_AREAS:
-            return
-        if time.time() - getattr(self, "dark_seen", 0) > 6 or time.time() < getattr(self, "dark_t", 0):
-            return
-        self.dark_t = time.time() + 20
-        self.send_raw("к слов.свет")
-        self.emit("sys", "клетка тёмная — слово света")
-
     def clear_room(self, st, moved=False):
         """Клетка: землетрясение → смотреть; есть мобы — ещё раз; потом дебаффы/позиция всей группы."""
         if moved:                                        # ждём, пока придёт описание НОВОЙ клетки
@@ -2113,7 +2588,7 @@ class Mud:
                                          or getattr(self, "room_seq", 0) <= seq):
                 time.sleep(0.05)
         in_zone = (self.cur or {}).get("area", "") in ZONE_AREAS
-        if in_zone and (self.cur or {}).get("vnum") != "503015":   # у духа святыни землетрясением не бьём
+        if in_zone and self.quake_ok() and (self.cur or {}).get("vnum") != "503015":   # у духа святыни не бьём
             for k in range(2):                           # второй раз — только по свежей комнате, иначе бьём впустую
                 if not self.hostile_mobs():
                     break
@@ -2126,31 +2601,7 @@ class Mud:
                     time.sleep(0.1)
                 if getattr(self, "room_seq", 0) <= seq:   # комната не обновилась — второй раз не бьём
                     break
-        self.dark_fix()
         self.keep_group(st)
-        gate_end = time.time() + 20                      # shortcut: ждём снятия не дольше 20 с, потом идём дальше
-        while AFF_TRIGGERS and st.get("run") and time.time() < gate_end:
-            bad = []
-            for m in (self.group or {}).get("members", []):
-                nm = re.sub(r"^\d+\s+", "", m["name"]).strip()
-                for col, kind in self.DEBUFF_COLS:
-                    if self.aff_ok(kind) and self.aff_on(m["cols"].get(col)):
-                        bad.append((nm, kind))
-                pos = (m["cols"].get("Позиция") or "").strip()
-                if pos and not pos.startswith("Стоит"):
-                    bad.append((nm, "позиция"))
-            if not bad:
-                break
-            for nm, kind in bad:
-                if kind == "позиция":
-                    continue
-                if kind == "поли":                       # морф > 20 с не развеиваем — ждём; короткий снимаем
-                    dur = (getattr(self, "poly_now", {}) or {}).get(nm.lower())
-                    if dur is not None and dur <= 20:     # таймер известен и короткий — развеиваем
-                        self.afflict(nm, "поли")
-                    continue
-                self.afflict(nm, kind)                   # триггер мог не успеть — досылаем снятие
-            time.sleep(0.5)
         return not self.hostile_mobs()
 
     def pick_dropped(self):
@@ -2185,7 +2636,7 @@ class Mud:
         """Землетрясение по событию (моб вошёл) — не дожидаясь разбора комнаты."""
         if NAME.lower() not in self.DRUID:
             return False
-        if (self.cur or {}).get("area", "") not in ZONE_AREAS:   # в городе не кастуем
+        if not self.quake_ok():                                  # в городе не кастуем, кроме «гг !агри»
             return False
         if time.time() < getattr(self, "quake_guard", 0):
             return False
@@ -2194,13 +2645,18 @@ class Mud:
         self.emit("sys", "землетрясение: " + (why or "моб в комнате"))
         return True
 
+    def quake_ok(self):
+        """Можно ли агрить землетрясением: «гг !агри» — везде, «гг !неагри» — нигде, по умолчанию — в своих зонах."""
+        if self.agri is True:
+            return True
+        if self.agri is False:
+            return False
+        return (self.cur or {}).get("area", "") in ZONE_AREAS
+
     def regen_check(self):
-        """«Вы можете снова … регенерация» (кд 6 мин): обновляем на Тадии и Зороне."""
-        if NAME.lower() != "тадия":
-            return
-        self.send_raw("к реген тадия")
-        self.send_raw("к реген зорон")
-        self.emit("sys", "регенерация: обновила на Тадии и Зороне (кд 6 мин)")
+        """«Вы снова можете … регенерация» (кд 6 мин откатился): сразу спрашиваем «пгр реген» (одна цель за каст)."""
+        self.regen_t = 0
+        self.regen_keep()
 
     def regen_pick(self):
         r = getattr(self, "regen", None)
@@ -2218,20 +2674,6 @@ class Mud:
         else:
             self.send_raw("к реген зорон")
             self.emit("sys", "регенерация: на Зорона (%s)" % (z if z is not None else "нет"))
-
-    def poly_flask_loop(self, name):
-        """Полиморф < 20 с: пьём флягу, пока столбец не очистится (или 40 с)."""
-        key = name.lower()
-        end = time.time() + 40
-        try:
-            while time.time() < end:
-                sec = (getattr(self, "poly_now", {}) or {}).get(key)
-                if not sec or sec >= 20:
-                    break
-                self.send_raw("осуш фля.раз")
-                time.sleep(2.0)
-        finally:
-            getattr(self, "poly_flask", {}).pop(key, None)
 
     def send_alias(self, c):
         """Выполнить строку как алиас профиля (заряжай и т.п.), а не как команду игры."""
@@ -2279,7 +2721,7 @@ class Mud:
         hs = self.healers()
         for m in (self.room or {}).get("mobs") or []:
             line = m[0] or ""
-            if line.startswith("Труп") or self.is_ours(line) or self.peaceful(line):
+            if line.startswith("Труп") or self.is_ours(line, by_charm_name=False) or self.peaceful(line):
                 continue
             core = re.sub(r"\s*\(.*?\)|\s*\.\.\..*$", "", line).strip()
             nm = re.sub(r"^(?:[А-ЯЁ][а-яё]+ )?(?:[А-ЯЁ][а-яё]+ )", "", core)   # грубо: без прилагательных
@@ -2315,8 +2757,6 @@ class Mud:
                 return                                   # в клетке нет агро-моба — кастовать не по кому
             if not tgt and time.time() - getattr(self, "room_t", 0) > 3:
                 return                                   # список мобов устарел и боя нет — ждём свежий «смотреть», в пустоту не кастуем
-            if self.group_debuffs():
-                return                                   # пока есть дебафф — сначала снимаем, землетряс не кастуем
             self.send_raw("к землетряс")                  # в бою кастуем каждый раунд, свой кд игра сама держит
             self.emit("sys", "землетрясение (бой): цель «%s», в комнате: %s" % (me_fight[:30], "; ".join(m[0][:30] for m in self.hostile_mobs()[:3])))
             return
@@ -2339,53 +2779,38 @@ class Mud:
             self.send_raw("к насыщение")
             self.emit("sys", "насыщение: на себя")
 
-    def cols_setup(self):
-        """Один раз за сессию добавляем в таблицу группы столбцы, которых у Тадии нет: слепота, яд, болезнь."""
-        if getattr(self, "cols_added", False):
-            return
-        self.cols_added = True
-        for c in ("столб доб слеп", "столб доб яд", "столб доб болезнь"):
-            self.send_raw(c)
-            time.sleep(0.3)
-        self.emit("sys", "таблица группы: добавил столбцы слеп/яд/болезнь")
-
-    def is_blind(self):
-        if not self.aff_ok("слеп"):
-            return False                                  # слепоту не лечим (выключено или Олирон) — и не блокируем реск/бой
-        now = time.time()
-        if now - getattr(self, "blind_self_t", 0) < 60:
-            return True
-        return any(now - t < 60 for t in (getattr(self, "blind_seen", {}) or {}).values())
-
-    def cure_first(self):
-        """Бой: первым делом снимаем слепоту (массовое «слово света») — без неё ни реск, ни дебаффы, ни лут."""
-        if not self.aff_ok("слеп"):
-            return False
-        now = time.time()
-        if now < getattr(self, "cure_t", 0):
-            return False
-        if not self.is_blind():
-            return False
-        self.cure_t = now + 1.5
-        if (getattr(self, "self_aff") or {}).get("Молч"):
-            return False                                  # молчим — снимает напарник своим окном
-        self.send_raw("к слов.свет")
-        self.emit("sys", "слепота — слово света (первым делом)")
-        return True
-
     def regen_keep(self):
-        """Регенерация: каждый клиент держит её на СЕБЕ (кинуть на двоих одним кастом нельзя — уходит в кд)."""
+        """Регенерация — заклинание друида (Тадия), кд 6 мин, одна цель за каст. Раз в 6 мин (и сразу по сообщению
+        об откате, см. regen_check) спрашиваем «пгр реген»; кому кидать — решает regen_pick_table по ответу."""
+        if (NAME or "").lower() != "тадия":
+            return                                        # у Зорона (варвар) регенерации нет
         now = time.time()
-        if now < getattr(self, "regen_t", 0):
+        if now < getattr(self, "regen_t", 0) or now - getattr(self, "grp_tbl_t", 0) > 60:
+            return                                        # не в группе — некому решать
+        self.regen_t = now + 60                           # ответа не будет — спросим ещё раз через минуту
+        self.regen_ask_t = now
+        self.send_raw("пгр реген")
+
+    def regen_pick_table(self, head, members):
+        """Ответ «пгр реген»: у Тадии просто «Д» (свой родной реген) или «Н» — кидаю на себя; у неё таймер (наш каст висит) —
+        на Зорона. У обоих таймеры — тому, у кого меньше."""
+        col = next((w for w in head if w.lower().startswith("рег")), None)
+        if not col:
+            self.emit("sys", "регенерация: в «пгр реген» нет столбца — не кидаю")
             return
-        left = getattr(self, "regen_until", 0) - now
-        seen_ago = now - getattr(self, "regen_seen_t", 0)
-        if seen_ago < 20 and left > 120:                  # в «аф» регенерация есть и жить ей ещё долго
-            return
-        self.regen_t = now + 60
-        self.send_raw("к реген " + (NAME or "").lower())
-        self.emit("sys", "регенерация: обновляю на себе (%s)"
-                  % ("осталось %d с" % int(left) if left > 0 else "не видно в «аф»"))
+        def secs(name):
+            x = next((m for m in members if name in m.get("real", "").lower()), None)
+            v = ((x or {}).get("cols", {}).get(col) or "").strip()
+            mm = re.match(r"^(\d+):(\d{2})$", v)
+            return (int(mm.group(1)) * 60 + int(mm.group(2))) if mm else None, x is not None
+        t, _ = secs("тадия")
+        z, z_in = secs("зорон")
+        tgt = "тадия" if t is None or not z_in else ("зорон" if z is None or z < t else "тадия")
+        self.regen_t = time.time() + 360                  # кд 6 мин
+        self.emit("sys", "регенерация: на %s (Тадия %s, Зорон %s)" % (tgt, t if t is not None else "без таймера",
+                                                                     z if z is not None else ("без таймера" if z_in else "нет")))
+        self.send_raw("очистить")
+        self.send_raw("к реген " + tgt)
 
     def staff_check(self):
         """Тадия: раз в 10 с «аф» — оттуда яд/болезнь (к сло.жи) и остаток посоха (< 60 с — заряжай)."""
@@ -2408,8 +2833,6 @@ class Mud:
         """Строки «аф»: «яд: слабое недомогание [2] 4:03», «магический посох: земля 18:19» и т.п."""
         if not getattr(self, "aff_open", 0) or time.time() - self.aff_open > 3:
             return
-        if "слепот" in clean.lower() and re.search(r"\d+:\d{2}", clean):
-            self.blind_self_t = time.time()             # слепота в «аф» (без двоеточия после названия) — тоже сигнал
         if "регенерац" in clean.lower():                 # «регенерация: степень 11 [11] 17:08» / «быстрая регенерация [6]»
             self.regen_seen_t = time.time()
             mr = re.search(r"(\d+):(\d{2})", clean)
@@ -2422,17 +2845,12 @@ class Mud:
             return
         name = m.group(1).strip().lower()
         sec = int(m.group(3)) * 60 + int(m.group(4))
-        if self.aff_ok("яд") and ("яд" in name or "болезн" in name):   # яд/болезнь: слово жизни, панацею не ждём
-            if time.time() - getattr(self, "cure_t", 0) > 15:
-                self.cure_t = time.time()
-                self.send_raw("к сло.жи")
-                self.emit("sys", "аффект %s (%d с) — к сло.жи" % (name, sec))
         if ("посох" in name or "посох" in m.group(2).lower()) and "земл" in (name + m.group(2).lower()):
             self.staff_until = time.time() + sec
 
     def auto_quake(self, mobs):
-        """Друид (Тадия): в зоне, если в комнате есть мобы — землетрясение (не чаще раза в 8 с)."""
-        if (self.cur or {}).get("area", "") not in ZONE_AREAS:
+        """Друид (Тадия): мобы в комнате — землетрясение сразу: в своих зонах всегда, в чужих — по «гг !агри»."""
+        if not self.quake_ok():
             return
         real = self.hostile_mobs()
         if real:
@@ -2457,7 +2875,7 @@ class Mud:
             return False
         if self.is_ours(who) or self.peaceful(who):
             return False
-        if (self.cur or {}).get("area", "") in ZONE_AREAS or self.known_mob_name(who):
+        if self.quake_ok() or self.known_mob_name(who):
             return self.quake_now("вошёл: " + who[:40])
         return False
 
@@ -2512,9 +2930,9 @@ class Mud:
             self._unk_tries = 0
         else:
             self._unk_tries = 0
-        zc = self.zone_cards(zone)
+        if not (self.group or {}).get("members") and time.time() - getattr(self, "t_conn", 0) < 20:
+            return                                       # только вошли, таблицы группы ещё нет — своих не отличить от мобов
         self.look_queue = []
-        self.looking.clear()
         # нумерация как в BotCore/MudParse.js: существа в комнате с 2 (1 — ты сам), игроки и чармисы тоже занимают номер;
         # слово из строки не годится — «Темный всадник сеет чуму» в карточке «Сеятель чумы»
         gnames = [re.sub(r"^\d+\s+", "", m["name"]).lower() for m in (self.group or {}).get("members", [])]
@@ -2523,20 +2941,37 @@ class Mud:
                 continue                                     # подсказка зоны/служебная строка — не существо
             if "#####" in line or "¦" in line or line.strip().startswith(("-", "Имя")):
                 continue                                     # таблица группы/линейка — не существо (раньше шли «смотреть 20.»)
+            if re.match(r"^\s*\(очарован", line, re.I):
+                continue                                     # чармис согрупника — не осматриваем (было: «Тадия посмотрела на драколича» без конца)
             if any(n and re.search(r"(?<![а-яё])" + re.escape(n) + r"(?![а-яё])", line.lower()) for n in gnames):
                 continue                                     # свои из группы (по таблице пгр), в т.ч. без расы в строке: «Мряка летает здесь»
             core = re.sub(r"\s*\(.*?\)|\s*\.\.\..*$", "", line).strip()
             # игрок: «Орчиха Кимпи стоит здесь», «Подгорный гном Дакус летает здесь» — имя с большой буквы не в начале
             if re.search(r"\s[А-ЯЁ][а-яё]+(,| (стоит|сидит|летает|отдыхает|спит|лежит|сражается)\b)", core) and "здесь" in core:
                 continue
+            if len(core) < 6:
+                continue                                 # обрывок строки («Фа») — не существо
             nl = norm_line(line)
-            if nl and (nl in known_lines() or nl in zc):
-                continue                                 # карточка уже есть (пусть и в другой зоне) — подпись видна, смотреть незачем
-            if nl and time.time() - self.look_skip.get(nl, 0) > 300:
+            if _l or mob_label(line, zone):
+                continue                                 # пропуск только при наличии карточки, а не знакомой строки
+            if self.looking and norm_line(self.looking[0][0]) == nl:
+                continue
+            if nl and nl not in self.not_enemy and time.time() - self.look_skip.get(nl, 0) > (4 if self.nocard.get(nl) == 1 else 300):
                 self.look_queue.append(("смотреть %d." % (pos + 2), line))
         if self.look_queue:
             self.emit("sys", "Незнакомых мобов: %d — осматриваю." % len(self.look_queue))
         self.pump_look()
+
+    def look_failed(self, line):
+        """Осмотр не дал карточки: со 2-го раза подряд строка перестаёт быть врагом (hostile_mobs). Строки с известной карточкой — никогда."""
+        nl = norm_line(line)
+        if not nl or mob_label(line, self.cur_zone()):
+            return
+        self.look_skip[nl] = time.time()
+        self.nocard[nl] = self.nocard.get(nl, 0) + 1
+        if self.nocard[nl] >= 2 and nl not in self.not_enemy:
+            self.not_enemy.add(nl)
+            self.emit("sys", f"Не враг (2 осмотра без карточки): {line[:50]}")
 
     def pump_look(self):
         """По одному «смотреть»: следующий уходит сразу, как пришла карточка (или через 2 с без неё). Пачкой нельзя: стоит
@@ -2545,13 +2980,27 @@ class Mud:
             line = self.looking.popleft()[0]
             self.look_skip[norm_line(line)] = time.time()
             self.emit("sys", f"Осмотр не дал карточки: {line[:50]}")
+            self.look_failed(line)
         if self.looking or not self.look_queue or not self.autolook:
             return
-        cmd, line = self.look_queue.pop(0)
-        self.looking.append((line, time.time()))
-        self.emit("echo", f"{cmd}   (автоосмотр: {re.sub(r' \.\.\..*$', '', line)[:50]})")
-        self.send_raw(cmd)
-        threading.Timer(3.1, self.pump_look).start()
+        vnum = (self.cur or {}).get("vnum")
+        room = self.room or {}
+        if room.get("vnum") and room["vnum"] != vnum:
+            self.look_queue.clear()
+            return
+        zone = self.cur_zone()
+        while self.look_queue:
+            _, line = self.look_queue.pop(0)
+            key = norm_line(line)
+            mob = next((m for m in room.get("mobs", []) if norm_line(m[0]) == key), None)
+            if not mob or mob[2] or mob_label(line, zone):
+                continue
+            cmd = "смотреть %d." % (mob[3] + 2)
+            self.looking.append((line, time.time(), vnum, zone))
+            self.emit("echo", f"{cmd}   (автоосмотр: {line.split('...')[0][:50]})")
+            self.send_raw(cmd)
+            threading.Timer(3.1, self.pump_look).start()
+            return
 
     def finish_card(self):
         if self.card_lines is None:
@@ -2584,8 +3033,24 @@ class Mud:
         self.emit("card", card)
         # строку моба берём из автоосмотра, из ручного «см …» или из самой карточки
         line = None
-        if self.looking:                                  # карточки приходят в порядке отправленных «смотреть»
-            line = self.looking.popleft()[0]
+        auto = bool(self.looking)
+        if auto:
+            observed, _, vnum, zone = self.looking.popleft()
+            if vnum == (self.cur or {}).get("vnum") and zone == self.cur_zone():
+                desc = norm_line(card["desc"])
+                name = norm_line(card["name"])
+                key = norm_line(observed)
+                if key and (key in desc or (name and re.match(re.escape(name) + r"(?![а-яё])", key))):
+                    line = observed
+                else:
+                    # В бою карточка может описывать моба иначе. Сравниваем независимую строку из ответа.
+                    reply_line = card_room_line(ls)
+                    if reply_line and norm_line(reply_line) == key:
+                        line = observed
+            if not line:
+                self.emit("sys", f"Карточка {card['name']}: автоосмотр не подтвердил строку моба")
+                threading.Timer(0.05, self.pump_look).start()
+                return
         else:
             rq = getattr(self, "look_req", None)
             if rq and time.time() - rq[1] < 20 and rq[2] == (self.cur or {}).get("vnum"):
@@ -2593,9 +3058,13 @@ class Mud:
                 self.look_req = None
         if not line:
             line = card_room_line(ls)
-        if line:                                          # строка моба должна быть в тексте карточки; иначе ищем её по имени
+        if line:
+            self.nocard.pop(norm_line(line), None)         # карточка пришла — это моб, возвращаем в враги
+            self.not_enemy.discard(norm_line(line))
+        if line and not auto:                             # ручной осмотр дополнительно сверяем со строкой в комнате
             d = norm_line(card["desc"])
-            if norm_line(line) not in d:
+            key, name = norm_line(line), norm_line(card["name"])
+            if key not in d and not (name and re.match(re.escape(name) + r"(?![а-яё])", key)):
                 alt = next((e for e in list(self.looking) if norm_line(e[0]) in d), None)
                 if alt:
                     self.looking.remove(alt)
@@ -2610,7 +3079,7 @@ class Mud:
                 self.emit("sys", f"Карточка записана: {card['name']} (ур. {card['level']}, {card['cls']}).")
                 if self.room:                          # окно «Комната и моб» перерисовать: у нового моба теперь есть подпись
                     for mob in self.room["mobs"]:
-                        mob[2] = mob_label(mob[0])
+                        mob[2] = mob_label(mob[0], self.cur_zone())
                     self.emit("room", self.room)
             except OSError as e:
                 self.emit("sys", f"Карточку не записал: {e}")
@@ -2623,8 +3092,8 @@ class Mud:
         arg = (arg or "").strip().rstrip(".").strip()
         mobs = self.room.get("mobs") or []
         if arg.isdigit():
-            i = int(arg) - 1
-            return mobs[i][0] if 0 <= i < len(mobs) else None
+            pos = int(arg) - 2
+            return next((mob[0] for mob in mobs if mob[3] == pos), None)
         key = arg.lower()[:4]
         if key:
             for mob in mobs:
@@ -2772,6 +3241,10 @@ class Mud:
         if self.state == "wait_pass" and s.strip() and not USER:        # человек сам ввёл имя аккаунта — запомнить
             remember_account(s.strip())
         for ln in s.split("\n"):
+            if self.paladin_name() and ln.strip().lower() == "убежище тела":
+                self.paladin_shelter_checked = True
+                self.paladin_shelter_pending = None
+                self.paladin_shelter_result = None
             self.emit("echo", ln)
             mlook = re.match(r"^(?:см|смотр\S*|look)\s+(.+)$", ln.strip(), re.I)
             if mlook:
@@ -2810,15 +3283,6 @@ class Mud:
     CHEK_EXPECT = {"зорон": 17, "тадия": 18, "кейб": 18}       # сколько вещей должно быть надето
     CHEK_ITEMS = [("панац", 5, "ПАНАЦЕИ"), ("камней", 5, "КАМНЕЙ"), ("охр", 10, "ОХРАНОК"),
                   ("освоб", 10, "ОСВОБОЖДЕНИЯ"), ("фляг", 4, "ФЛЯГ")]    # ключ для осм, порог, что МАЛО
-    # дебаффы из столбцов группы, которые проверяем перед сменой клетки; баффы (регенерация, прилив сил и пр.) не трогаем
-    DEBUFF_COLS = (("Холд", "холд"), ("Молч", "молч"), ("Прокл", "прокл"), ("Пол", "поли"),
-                   ("Забв", "забв"), ("Укр", "укр"), ("Слеп", "слеп"), ("Яд", "яд"), ("Болезнь", "болезнь"))
-    # что за заклинание -> какой аффект: снимаем по строке каста, не дожидаясь столбца в таблице
-    DEBUFF_SPELLS = (("слепот", "слеп"), ("молчани", "молч"), ("безмолв", "молч"),
-                     ("придержать", "холд"), ("сков", "холд"), ("обездвиж", "холд"),
-                     ("окамен", "камен"), ("камен", "камен"), ("проклят", "прокл"),
-                     ("забвени", "забв"), ("болезн", "болезнь"), ("отрав", "яд"),
-                     ("украсть душу", "укр"), ("похитить душу", "укр"))
 
     def surge_left(self):
         """Остаток прилива сил по таблице «пгр прил.сил»: 0 — ни у кого нет (можно садиться)."""
@@ -2862,48 +3326,26 @@ class Mud:
             self.resting = False
             self.rest_done_t = time.time() + 30
 
-    def group_debuffs(self):
-        """Есть ли дебафф у кого-то из группы (только столбцы таблицы + слепота): пока есть — землетряс не кастуем."""
-        if not AFF_TRIGGERS:
-            return False                                  # дебаффы больше не снимаем — и землетряс не блокируем
-        for m in (self.group or {}).get("members", []):
-            for col, kind in self.DEBUFF_COLS:
-                if self.aff_ok(kind) and self.aff_on(m["cols"].get(col)):
-                    return True
-        return self.is_blind()
-
     def bandage_check(self):
-        """Перевязка по вашим правилам: Тадия — себе (молчание или <40% ХП), Зорону только если молчат оба;
-        Зорон — Тадии (поднять ХП или снять молчание)."""
+        """Перевязка на лечение (кд 30 с у обоих): Тадия — себе при < 40% хп (других лечений у неё нет); Зорон лечится
+        вампиризмом и перевязку тратит на Тадию — при её хп <= 2/5. Снятие дебаффов перевязкой — self_flask/partner_free/leader_free."""
         now = time.time()
         if now < getattr(self, "bandage_t", 0):
             return
         st = self.st or {}
-        low = st.get("hpm") and st.get("hp", 0) < st["hpm"] * 0.40
-        mine_mute = self.aff_ok("молч") and bool((getattr(self, "self_aff") or {}).get("Молч"))
-        partner = "зорон" if (NAME or "").lower() == "тадия" else "тадия"
-        p_mute = p_bar = None
-        for m in (self.group or {}).get("members", []):
-            nm = re.sub(r"^\d+\*?\s*", "", m["name"]).replace("*", "").strip().lower()
-            if nm == partner:
-                p_mute = self.aff_on(m["cols"].get("Молч"))
-                p_bar = m["cols"].get("H")
-                break
-        if (NAME or "").lower() == "тадия":
-            if mine_mute and p_mute:
-                self.bandage_t = now + 15
-                self.send_raw("перевязка " + partner)     # молчат оба — перевязываю Зорона
-                self.emit("sys", "перевязка: молчим оба — на Зорона")
-            elif mine_mute or low:
-                self.bandage_t = now + 15
-                self.send_raw("перевязка")                # себе: молчание или мало хитов
-                self.emit("sys", "перевязка: %s — на себя" % ("молчание" if mine_mute else "хп %d/%d" % (st.get("hp"), st.get("hpm"))))
-        else:
-            # Зорон лечит Тадию перевязкой: поднять ХП или когда сам в молчании
-            if mine_mute or (isinstance(p_bar, int) and p_bar <= 2):
-                self.bandage_t = now + 15
-                self.send_raw("перевязка " + partner)
-                self.emit("sys", "перевязка: Тадия — %s" % ("я в молчании" if mine_mute else "%d/5 хитов" % p_bar))
+        me = (NAME or "").lower()
+        if me == "тадия":
+            if st.get("hpm") and st.get("hp", 0) < st["hpm"] * 0.40:
+                self.bandage_t = now + 30
+                self.send_raw("перевязка")
+                self.emit("sys", "перевязка: хп %d/%d — на себя" % (st.get("hp"), st.get("hpm")))
+        elif me == "зорон":
+            t = next((m for m in (self.group or {}).get("members", []) if "тади" in m.get("real", m["name"]).lower()), None)
+            bar = (t or {}).get("cols", {}).get("H")
+            if isinstance(bar, int) and bar <= 2:
+                self.bandage_t = now + 30
+                self.send_raw("перевязка " + self.tnum(t, "тадия"))
+                self.emit("sys", "перевязка: Тадия %d/5 хитов — на неё" % bar)
 
     def send_cmd(self, c):
         """Команда из алиаса/триггера: слова ЧЕК делает клиент, остальное уходит в игру."""
@@ -2998,9 +3440,45 @@ class Mud:
     def down_key(n):
         return re.sub(r"[^а-яёa-z]", "", n.lower())[:4]
 
-    def is_ours(self, n):
-        """Свой из таблицы группы (в том числе в падеже: «Кейба», «Штыру»)."""
+    def set_agri(self, on, who=""):
+        """Переключить автокаст и подтвердить группе: «гг АГРЮ» / «гг НЕ АГРЮ» (так же отвечает Карис)."""
+        self.agri = bool(on)
+        self.emit("sys", "автокаст: %s%s" % ("включён" if self.agri else "выключен",
+                                             (" (" + who + ")") if who else ""))
+        self.send_raw("гг " + ("АГРЮ" if self.agri else "НЕ АГРЮ"))
+
+    def is_leader(self, who):
+        """Текущий лидер группы (№1 в таблице; помним его с момента входа в группу)."""
+        key = norm_line(who)
+        if not key:
+            return False
+        lead = norm_line(getattr(self, "leader_name", "") or "")
+        if not lead:                                     # таблица ещё не приходила — ищем по последней
+            for m in (self.group or {}).get("members", []) or []:
+                if re.match(r"^1\s", m["name"]):
+                    lead = norm_line(m.get("real") or re.sub(r"^\d+\s+", "", m["name"]))
+                    break
+        return bool(lead) and (key == lead or (len(key) >= 4 and len(lead) >= 4 and key[:4] == lead[:4]))
+
+    def is_ours(self, n, by_charm_name=True):
+        """Свой: из таблицы группы (в том числе в падеже: «Кейба», «Штыру») или чармис — в комнате строка
+        «(очарован) Гигантский драколич, … стоит тут.»; его имя запоминаем, чтобы и «Гигантский драколич прилетел…»
+        не считать врагом."""
         n = n.strip().lower()
+        ch = getattr(self, "charmies", None)
+        if ch is None:
+            ch = self.charmies = set()
+        mc = re.match(r"^\(очарован\S*\)\s*(.+?)(?:,|\s+(?:стоит|сидит|летает|отдыхает|спит|лежит|сражается|кружит|парит)\b|\.)", n)
+        if mc:
+            ch.add(mc.group(1).strip())
+            return True
+        nw = n.split() if by_charm_name else []           # строка комнаты без «(очарован)» — враг, даже если имя как у чармиса
+        for c in ch if nw else ():                        # слово за словом по основе: «гигантского драколича» = «гигантский драколич»
+            cw = c.split()
+            if len(nw) >= len(cw) and all(a.startswith(b[:max(4, len(b) - 2)]) for a, b in zip(nw, cw)):
+                return True
+        if re.split(r"[\s,.!]", n, maxsplit=1)[0] in ("тадия", "зорон", (NAME or "").lower()):
+            return True                                   # своя пара — своя, даже пока таблицы группы нет (после перезапуска)
         for g in (self.group or {}).get("members", []):
             m = re.sub(r"^\d+\s+", "", g["name"]).strip().lower()
             if m and (n == m or n.startswith(m) or (len(m) >= 4 and n.startswith(m[:-1]))):
@@ -3173,6 +3651,7 @@ class Mud:
             self.bot_say("не нашёл маршрут " + BOT_ROUTES[zone]["file"])
             return
         st.update(zone=zone, run=True, state="running")
+        self.shard_done = getattr(self, "shard_done", set()) | self.shards_from_log()   # уже взятые клетки — не стоим на них
         self.run_start_t = time.time()
         self.bot["steps"] = steps
         self.bot_save()
@@ -3260,6 +3739,59 @@ class Mud:
                 return ln.strip()
         return ""
 
+    AREA_CREATED = re.compile(
+        r"^(?:.+? создал[аи]?|Вы создали|Создан) экземпляр зоны\s+['«]([^'»]+)['»](?:\s+\(сложность [^)]*\))?(?:\s+\(режим группы без ботов\))?\.?$",
+        re.I,
+    )
+    AREA_XP_GAIN = re.compile(r"^Вы получили ([0-9]+(?:[ \u00a0\u202f][0-9]{3})*) единиц[уы]? опыта\.$", re.I)
+    AREA_XP_REQUEST = re.compile(r'^.+? группе: "!эксп"\s*$', re.I)
+
+    AREA_XP_FINISH = re.compile(r'^.+? группе: "!?зона закончена[.!]?"\s*$', re.I)
+
+    def report_area_xp(self):
+        if NAME.lower() != "тадия":
+            return
+        if self.area_xp is None:
+            self.emit("sys", "Опыт: замер начнётся при создании области.")
+        else:
+            total = f'{self.area_xp["xp"]:,}'.replace(",", " ")
+            self.send_raw(f"гг ЭКСП={total}")
+
+    def track_area_xp(self, line):
+        created = self.AREA_CREATED.fullmatch(line)
+        gained = self.AREA_XP_GAIN.fullmatch(line)
+        report = self.AREA_XP_REQUEST.fullmatch(line)
+        finished = self.AREA_XP_FINISH.fullmatch(line) or line.startswith("Руны охранного свитка вспыхнули")
+        if not NAME or not (created or gained or report or finished):
+            return
+        path = os.path.join(HERE, f"опыт_области_{NAME}.json")
+        if not hasattr(self, "area_xp"):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    saved = json.load(f)
+                self.area_xp = saved if isinstance(saved, dict) and isinstance(saved.get("xp"), int) else None
+            except (OSError, ValueError):
+                self.area_xp = None
+        if report:
+            self.report_area_xp()
+            return
+        if created:
+            self.area_xp = {"zone": created[1], "xp": 0, "finished": False}
+            self.emit("sys", f'Опыт ({NAME}): начат замер для области «{created[1]}».')
+        elif self.area_xp is None or self.area_xp.get("finished"):
+            return
+        elif finished:
+            self.area_xp["finished"] = True
+            self.report_area_xp()
+        else:
+            self.area_xp["xp"] += int(re.sub(r"\s", "", gained[1]))
+        try:
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(self.area_xp, f, ensure_ascii=False)
+            os.replace(path + ".tmp", path)
+        except OSError as e:
+            self.emit("sys", f"Опыт ({NAME}): не удалось сохранить замер: {e}")
+
     def obl_file(self, zone):
         return os.path.join(HERE, "область_%s.txt" % (zone or "зона"))
 
@@ -3273,6 +3805,8 @@ class Mud:
         return t if time.time() - t < 61 * 60 else 0
 
     def obl_save(self, zone):
+        self.shard_done = set()                          # новая область — осколки в ней ещё не взяты
+        self.shards_given = False
         try:
             with open(self.obl_file(zone), "w", encoding="utf-8") as f:
                 f.write("%d" % time.time())
@@ -3394,6 +3928,25 @@ class Mud:
                 n += int(m.group(1) or 1)
         return n
 
+    def shards_from_log(self):
+        """Клетки, где осколок уже взят в текущей области (по осколки_<имя>.log): после перезапуска окна память пуста."""
+        t0 = self.obl_recent(self.bot_state().get("zone", ""))
+        out = set()
+        if not t0:
+            return out
+        try:
+            for ln in open(os.path.join(HERE, f"осколки_{NAME}.log"), encoding="utf-8"):
+                p = ln.split(" ", 3)
+                if len(p) < 4 or "взял" not in p[3]:
+                    continue
+                # shortcut: год берём текущий — область через Новый год посчитается неверно, раз в год не страшно
+                t = time.mktime(time.strptime("%s.%s %s" % (p[0], time.strftime("%Y"), p[1]), "%d.%m.%Y %H:%M:%S"))
+                if t >= t0 - 5:
+                    out.add(p[2])
+        except (OSError, ValueError):
+            pass
+        return out
+
     def shard_wait(self, cell, st, secs=12):
         """Клетка осколка: добить и обобрать трупы, пока осколок не в руках — иначе уйдём без него."""
         if self.shards_now() >= 4:
@@ -3412,7 +3965,6 @@ class Mud:
                 if cell in getattr(self, "shard_done", set()):
                     return True
             if not self.hostile_mobs():
-                self.dark_fix()
                 self.send_raw("смотреть")
                 time.sleep(1.0)
                 self.send_raw("взя все все.труп")
@@ -3444,18 +3996,32 @@ class Mud:
             self.shards_given = True
         # осколки проверяем ПЕРЕД тем, как их отдавать (в маршруте это шаг «дать оск фигу»),
         # иначе после сдачи в инвентаре 0 и бот решает, что осколков нет
-        if "дать оск" in step.lower() and not self.shards_given and self.shards_now() < 4:
+        if "дать оск" in step.lower() and not getattr(self, "shards_given", False) and self.shards_now() < 4:
             self.shards = self.shards_now()
             self.bot_say("осколков %d из 4 — иду по клеткам осколков" % self.shards)
             for cell in self.SHARD_CELLS:
                 if not st.get("run"):
                     break
-                if self.bot_go_to(cell, st):
+                if cell in getattr(self, "shard_done", set()):
+                    continue                             # осколок отсюда уже взят — туда не ходим
+                for _ in range(4):                       # по дороге бой (гоблин-лучник) — добиваем и идём снова
+                    if not st.get("run") or self.bot_go_to(cell, st):
+                        break
+                    self.bot_say("до клетки осколка %s не дошла (бой?) — добиваю и иду снова" % cell)
+                    self.clear_room(st)
+                    time.sleep(1.0)
+                if (self.cur or {}).get("vnum") == cell:
                     self.clear_room(st)
                     self.shard_wait(cell, st, 12)
                 self.shards = self.shards_now()
                 if self.shards >= 4:
                     break
+            if self.shards >= 4 and not self.bot_go_to("504015", st):   # собрали — назад к фигуре, отдаём там
+                self.bot_say("осколки собраны, но к фигуре (504015) не дошла — стою")
+                st["run"] = False
+                st["state"] = "paused"
+                self.bot_save()
+                return
             if self.shards < 4:
                 self.bot_say("осколков %d из 4 — на фигуру рано, стою" % self.shards)
                 st["run"] = False
@@ -3617,9 +4183,6 @@ class Mud:
         except OSError:
             pass
         self.chek_say("автореск: " + (f"спас {r}" if r else "выключен"))
-        if r and not getattr(self, "res_loop", False):
-            self.res_loop = True
-            threading.Thread(target=self.rescue_loop, daemon=True).start()
 
     def rescue_round(self):
         """Раунд автореска: спас <номера>; нет ни одной строки про спасение -> рескать некого -> пом; яр х."""
@@ -3627,9 +4190,6 @@ class Mud:
         # не больше одной нашей команды: следующую шлём только когда пришёл ответ на предыдущую (при задержке — пропускаем раунд).
         done = re.compile(r"Но никто не сражается|^(Вы|%s)\b.*спас|Вы не можете|Вы не видите здесь|Вы уже" % NAME, re.I)
         done_any = re.compile(r"^Вы |Кому именно|Но никто|не можете", re.I)
-        if self.is_blind():
-            return                                        # слепой не рескает: сначала «слово света» (cure_first)
-
         def cmd(c, pat=done, wait=4.0):
             q = self.res_q = queue.Queue()
             self.send_raw(c)
@@ -3643,22 +4203,21 @@ class Mud:
             self.res_q = None
             return got
 
-        r = cmd("спас " + self.rescue)
-        if r is None:                                   # ответа нет — игра отстаёт, ничего не добавляем в очередь
-            return
-        if re.search(r"^(Вы|%s)\b.*спас" % NAME, r, re.I):
-            return                                      # спасли (или пытались)
-        if time.time() - getattr(self, "yar_t", 0) >= 10:      # яр х — раз в 5 раундов
-            self.yar_t = time.time()
-            cmd("яр х", done_any)
+        cmd("спас " + self.rescue)                      # «яр х» — отдельно, раз в 10 с (on_prompt), не из реска
 
-    def rescue_loop(self):
-        """Автореск работает всегда, пока включён: раз в раунд (~2 с), в бою и вне боя, при смене клетки тоже."""
-        while getattr(self, "rescue", "") and self.state != "off":
-            t = time.time()
-            self.rescue_round()
-            time.sleep(max(0.0, 2.0 - (time.time() - t)))
-        self.res_loop = False
+    def rescue_tick(self, fight):
+        """Автореск только в бою, в начале раунда: первое боевое приглашение, пришедшее через >= 0.8 раунда после
+        прошлого «спас» (приглашения от ответов на наши же команды внутри раунда пропускаем). Вне боя не шлём ничего."""
+        if not (getattr(self, "rescue", "") and fight) or getattr(self, "res_busy", False) \
+                or time.time() - getattr(self, "res_t", 0) < ROUND * 0.8:
+            return
+        self.res_t, self.res_busy = time.time(), True
+        def run():
+            try:
+                self.rescue_round()
+            finally:
+                self.res_busy = False
+        threading.Thread(target=run, daemon=True).start()
 
     CHEK_BAD = re.compile(r"^(НЕТ|ЛИШНЕЕ|НОВОЕ|НАДЕТО|сбой|-сет не выполнен|нет запомненной)|^\S+: (НЕТ|ЛИШНЕЕ|НАДЕТО|нет сохранённой)|МАЛО|не прочитан")
 
@@ -3717,7 +4276,8 @@ class Mud:
 
     def chek_diff(self, saved, rows):
         # парные вещи (запястья, пальцы, руки) надеваются на любую сторону: «левой/правой» в слоте при сверке не считаем
-        norm = lambda r: re.sub(r"^<[^>]*>", lambda m: re.sub(r"\b(лев|прав)\w*\s*", "", m.group(0)), r)
+        # «#» — пометка поломки (чинится в ремонте), а не часть вещи: «ботфорты стража #» = «ботфорты стража»
+        norm = lambda r: re.sub(r"\s+#(?=\s|$)", "", re.sub(r"^<[^>]*>", lambda m: re.sub(r"\b(лев|прав)\w*\s*", "", m.group(0)), r)).strip()
         miss, extra = list(saved), list(rows)
         for r in saved:
             hit = next((x for x in extra if norm(x) == norm(r)), None)
@@ -3796,8 +4356,11 @@ class Mud:
         self.chek_say(f"-сет: снял, {n} вещей в :{dept}")
 
     def chek_unset(self):
-        if NAME.lower() in self.CHEK_LEADERS:
-            CHEK_GROUP and self.chek_group_verify()
+        if CHEK_GROUP and NAME.lower() in self.CHEK_LEADERS:
+            leader = next((m for m in (self.group or {}).get("members", [])
+                           if re.match(r"^1\s", m["name"])), None)
+            if leader and norm_line(leader.get("real") or leader["name"][2:]) in self.CHEK_LEADERS:
+                self.chek_group_verify()
         time.sleep(1.5)
         rows, saved = self.chek_read_eq(), self.chek_saved()
         if not saved:
@@ -3941,6 +4504,8 @@ class Mud:
             v["MsdpHealth"], v["MsdpHealthMax"] = str(self.st["hp"]), str(self.st.get("hpm", ""))
 
     def run_triggers(self, plain):
+        if self.AREA_XP_REQUEST.fullmatch(plain.strip()) or self.AREA_XP_FINISH.fullmatch(plain.strip()):
+            return                                       # команды счётчика обрабатываются отдельно от ФК
         if not self.profile or not self.profile.enabled or self.state != "game":
             return
         if re.search(r"парол|Enter Charset", plain, re.I):      # вход делает сервер сам; пароль — только человек
@@ -3964,8 +4529,15 @@ class Mud:
             self.emit("alert", "Триггеры выключены: больше 40 команд за 10 с (зацикливание?)")
             return
         self.emit("sys", "⚡ " + "; ".join(cmds)[:200])
+        partner = {"тадия": "зорон", "зорон": "тадия"}.get((NAME or "").lower())
+        flask_request = partner and re.fullmatch(
+            rf'{partner} сказал\S* вам: "!осуш фляг\.раз"', plain.strip(), re.I
+        )
         for c in cmds:
-            self.send_cmd(c)
+            if flask_request and c.strip().lower() == "осуш фляг.раз":
+                self.drink_oblivion_flask()
+            else:
+                self.send_cmd(c)
 
     def log_trace(self):
         import traceback
@@ -4098,7 +4670,8 @@ class H(BaseHTTPRequestHandler):
                 self._send(200, "ok")
             elif u.path == "/api/info":
                 self._json({"name": NAME, "port": WEB_PORT, "autolook": MUD.autolook, "hidemap": MUD.hide_map, "app": APP_NAME, "version": VERSION, "windows": len(MUD.subs),
-                            "connected": MUD.connected})
+                            "connected": MUD.connected, "accountReady": bool(USER and PW),
+                            "paladinName": (MUD.profile.vars.get("ПаладинИмя") if MUD.profile else None)})
             elif u.path == "/api/profiles":
                 self._json({"current": NAME, "list": profiles_list()})
             elif u.path == "/api/gags":
@@ -4196,6 +4769,13 @@ class H(BaseHTTPRequestHandler):
                 MUD.send_user(body); self._send(200, "ok")
             elif self.path == "/password":
                 MUD.send_password(body, save=q.get("save") == "1"); self._send(200, "ok")
+            elif self.path == "/api/account":
+                origins = {f"http://{host}:{WEB_PORT}" for host in ("localhost", "127.0.0.1")}
+                if (self.headers.get_content_type() != "application/json"
+                        or self.headers.get("Origin") not in origins):
+                    self._send(403, "Только из открытого клиента")
+                else:
+                    self._json(configure_account(json.loads(body)))
             elif self.path == "/api/newprofile":
                 self._json(create_profile(q.get("name", ""), q.get("mode", "clean"), raw))
             elif self.path == "/connect":
@@ -4310,6 +4890,35 @@ def load_account(name):
 def save_account(name, user, pw):
     with open(account_file(name), "w", encoding="utf-8") as f:
         f.write(user + "\n" + (pw + "\n" if pw else ""))
+
+
+def configure_account(data):
+    """Сохранить данные входа выбранного профиля через локальное окно."""
+    global USER, PW
+    if not isinstance(data, dict) or not NAME or data.get("profile") != NAME:
+        return {"ok": False, "error": "Выберите профиль ещё раз."}
+    if MUD.connected or getattr(MUD, "connecting", False):
+        return {"ok": False, "error": "Сначала отключитесь от игры."}
+    user, password = data.get("user"), data.get("password")
+    if not all(isinstance(value, str) and value.strip() and len(value) <= 256
+               and not any(ch in value for ch in ("\r", "\n", "\x00")) for value in (user, password)):
+        return {"ok": False, "error": "Введите логин и пароль."}
+    user, password = user.strip(), password.strip()
+    if MUD.profile and "ПаладинИмя" in MUD.profile.vars:
+        character = data.get("character", MUD.profile.vars["ПаладинИмя"])
+        if not isinstance(character, str) or not re.fullmatch(r"[а-яёa-z][а-яёa-z -]{0,31}", character.strip(), re.I):
+            return {"ok": False, "error": "Введите игровое имя паладина."}
+        character = character.strip()
+        if character != MUD.profile.vars["ПаладинИмя"]:
+            index = next((i for i, line in enumerate(MUD.profile.lines)
+                          if line.lstrip().startswith("#variable {ПаладинИмя} ")), -1)
+            MUD.profile.save_line(index, "#variable {ПаладинИмя} {" + character + "}")
+            MUD.profile.vars["ПаладинИмя"] = character
+    save_account(NAME, user, password)
+    USER, PW = user, password
+    USER_SAVED["v"] = USER
+    MUD.pw_bad = False
+    return {"ok": True}
 
 
 def remember_account(name):

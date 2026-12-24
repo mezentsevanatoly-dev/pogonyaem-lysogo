@@ -12,7 +12,7 @@ import os
 import re
 import time
 
-SUPPORTED_HASH = re.compile(r"^#(\d+|var|variable|if|unvar|unvariable)\b", re.I)
+SUPPORTED_HASH = re.compile(r"^#(\d+|var|variable|if|unvar|unvariable|swap)\b", re.I)
 
 
 def braces(s, i):
@@ -271,6 +271,13 @@ class Profile:
                     self.vars[self.subst(a[1], args)] = self.subst(a[2], args)
                 elif k in ("#unvar", "#unvariable") and len(a) >= 2:
                     self.vars.pop(a[1], None)
+                elif k == "#swap":
+                    names = [self.subst(name, args) for name in a[1:]]
+                    if len(names) == 2 and all(name in self.vars for name in names):
+                        left, right = names
+                        self.vars[left], self.vars[right] = self.vars[right], self.vars[left]
+                    else:
+                        notes.append("обмен: укажите две существующие переменные")
                 elif k == "#if" and len(a) >= 3:
                     branch = a[2] if self.cond(self.subst(a[1], args)) else (a[3] if len(a) > 3 else "")
                     out += self.expand(branch, args, depth + 1, notes)
