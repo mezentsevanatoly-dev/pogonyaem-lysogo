@@ -8,13 +8,13 @@
 
 | Если у вас | Что скачать |
 | --- | --- |
-| Друид | [Сборка «Друид»](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.4/Pogonyaem-lysogo-1.4-Druid.zip) |
-| Варвар | [Сборка «Барб»](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.4/Pogonyaem-lysogo-1.4-Barbarian.zip) |
-| Паладин | [Сборка «Палад»](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.4/Pogonyaem-lysogo-1.4-Paladin.zip) |
-| Некромант | [Сборка «Некр»](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.4/Pogonyaem-lysogo-1.4-Necromancer.zip) |
-| Клиент уже установлен | [Пакет обновления до 1.4](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.4/Pogonyaem-lysogo-Update-1.4.zip) |
+| Друид | [Сборка «Друид»](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.5/Pogonyaem-lysogo-1.5-Druid.zip) |
+| Варвар | [Сборка «Барб»](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.5/Pogonyaem-lysogo-1.5-Barbarian.zip) |
+| Паладин | [Сборка «Палад»](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.5/Pogonyaem-lysogo-1.5-Paladin.zip) |
+| Некромант | [Сборка «Некр»](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.5/Pogonyaem-lysogo-1.5-Necromancer.zip) |
+| Клиент уже установлен | [Пакет обновления до 1.5](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.5/Pogonyaem-lysogo-Update-1.5.zip) |
 
-Все файлы и контрольные суммы собраны на [странице версии 1.4](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/tag/v1.4).
+Все файлы и контрольные суммы собраны на [странице версии 1.5](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/tag/v1.5).
 
 1. Для первой установки распакуйте полный архив класса в отдельную папку, например в «Документы».
 2. Дважды щёлкните **`Погоняем лысого.vbs`** и выберите профиль класса. Через **«+ Новый профиль»** можно создать чистый профиль или импортировать свой `.set`.
@@ -90,8 +90,12 @@
 
 ## Обновление установленного клиента
 
+В клиенте с кнопкой **«Обновить»** нажмите её в шапке. Клиент проверит последний стабильный релиз GitHub. Если доступна новая версия, подтвердите установку. Пакет скачается, проверится и установится автоматически. Клиент перезапустится в том же окне с выбранным профилем. Если открыты другие окна этой установки, закройте их перед установкой.
+
+Для установки без кнопки используйте пакет обновления:
+
 1. Закройте окна клиента.
-2. Скачайте [Update 1.4](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.4/Pogonyaem-lysogo-Update-1.4.zip) и распакуйте содержимое рядом с текущим `server.py`.
+2. Скачайте [Update 1.5](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.5/Pogonyaem-lysogo-Update-1.5.zip) и распакуйте содержимое рядом с текущим `server.py`.
 3. Запустите **`Применить обновление.cmd`**. После сообщения об успешном обновлении откройте клиент как обычно.
 
 Пакет заменяет программу и документацию. **Профили, данные входа, ФК, гаги, журналы и рабочая база сохраняются.** Полный архив класса предназначен для отдельной папки. На копии клиента Олирона проверено, что после обновления профиль, аккаунт и база совпадают побайтно, а сохранённый вход доступен.

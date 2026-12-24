@@ -150,6 +150,8 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1p
   <button id="rst" title="Закрыть клиента, открыть заново с этим же профилем и войти в игру">⟳ Перезапуск</button>
   <button id="btn" title="F12">Подключиться</button>
   <button id="accountOpen" type="button" title="Изменить логин и пароль профиля">Данные входа</button>
+  <button id="clientUpdate" type="button">Обновить</button>
+  <output id="updateStatus" role="status" hidden></output>
 </header>
 <main id="desk">
   <section class="win" id="w-con"><div class="wt">Игра</div>
@@ -324,6 +326,34 @@ function setStatus(on){connected=on;$('st').className=on?'on':'off';$('st').text
 $('rst').onclick=async()=>{if(!confirm('Перезапустить клиент и войти в игру заново?'))return;note('Перезапуск…');
  await fetch('/api/restart',{method:'POST'}).catch(()=>{});await new Promise(r=>setTimeout(r,3000))
  for(let i=0;i<60;i++){try{if((await fetch('/api/info')).ok){location.reload();return}}catch(e){}await new Promise(r=>setTimeout(r,500))}}
+$('clientUpdate').onclick=async()=>{
+ const button=$('clientUpdate'), status=$('updateStatus');
+ status.hidden=false;
+ button.disabled=true;
+ status.textContent='Проверяю GitHub…';
+ try{
+  const update=await j('/api/update');
+  if(!update.ok)throw new Error(update.error);
+  if(!update.available){status.textContent='Установлена актуальная версия '+update.current+'.';return}
+  if(!confirm('Доступна версия '+update.version+'. Установить и перезапустить клиент?')){
+   status.textContent='Доступна версия '+update.version+'.';return;
+  }
+  status.textContent='Скачиваю и устанавливаю '+update.version+'…';
+  const result=await j('/api/update',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({version:update.version})});
+  if(!result.ok)throw new Error(result.error);
+  if(result.restartRequired){status.textContent='Обновление установлено. Перезапустите клиент.';return}
+  status.textContent='Перезапускаю клиент…';
+  for(let attempt=0;attempt<60;attempt++){
+   await new Promise(resolve=>setTimeout(resolve,500));
+   try{
+    if((await j('/api/info')).version===result.version){location.reload();return}
+   }catch{}
+  }
+  status.textContent='Обновление установлено. Перезапустите клиент, если окно не загрузилось.';
+ }catch(error){status.textContent=error.message||'Не удалось обновить клиент.'}
+ finally{button.disabled=false}
+};
 let accountProfile='';
 async function openAccount(connectAfter){
  const info=await j('/api/info');

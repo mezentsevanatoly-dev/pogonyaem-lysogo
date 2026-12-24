@@ -13,6 +13,7 @@
 """
 import collections
 import glob
+import hashlib
 import json
 import os
 import queue
@@ -45,6 +46,8 @@ try:
 except OSError:
     VERSION = "dev"
 LOG = os.path.join(HERE, "game.log")
+UPDATE_LOCK = threading.Lock()
+INSTALL_ID = hashlib.sha256(os.path.normcase(os.path.realpath(HERE)).encode()).hexdigest()
 
 
 def append_game_log(path, lines, received_at):
@@ -4668,8 +4671,10 @@ class H(BaseHTTPRequestHandler):
                     MUD.hiz_t = time.time()
                     play(SOUND_HIZ)
                 self._send(200, "ok")
+            elif u.path == "/api/update":
+                self._json(check_client_update())
             elif u.path == "/api/info":
-                self._json({"name": NAME, "port": WEB_PORT, "autolook": MUD.autolook, "hidemap": MUD.hide_map, "app": APP_NAME, "version": VERSION, "windows": len(MUD.subs),
+                self._json({"installId": INSTALL_ID, "name": NAME, "port": WEB_PORT, "autolook": MUD.autolook, "hidemap": MUD.hide_map, "app": APP_NAME, "version": VERSION, "windows": len(MUD.subs),
                             "connected": MUD.connected, "accountReady": bool(USER and PW),
                             "paladinName": (MUD.profile.vars.get("ПаладинИмя") if MUD.profile else None)})
             elif u.path == "/api/profiles":
@@ -4782,6 +4787,20 @@ class H(BaseHTTPRequestHandler):
                 MUD.connect(); self._send(200, "ok")
             elif self.path == "/disconnect":
                 MUD.disconnect(); self._send(200, "ok")
+            elif self.path == "/api/update":
+                origins = {f"http://{host}:{WEB_PORT}" for host in ("localhost", "127.0.0.1")}
+                if (self.headers.get_content_type() != "application/json"
+                        or self.headers.get("Origin") not in origins):
+                    self._send(403, "Только из открытого клиента")
+                else:
+                    updated = install_client_update(json.loads(body).get("version"))
+                    if updated["ok"]:
+                        try:
+                            restart_self(reconnect=MUD.connected)
+                        except OSError:
+                            UPDATE_LOCK.release()
+                            updated["restartRequired"] = True
+                    self._json(updated)
             elif self.path == "/api/restart":
                 self._json({"ok": True})
                 restart_self()
@@ -4837,7 +4856,48 @@ def room_note(d):
     return out
 
 
-def restart_self():
+def check_client_update():
+    from обновить import latest_update
+    try:
+        status = latest_update(VERSION)
+        return {"ok": True, **{key: value for key, value in status.items() if key != "digest"}}
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return {"ok": False, "error": f"Не удалось проверить обновления: {exc}"}
+
+
+def require_other_clients_closed():
+    import urllib.request
+    for port in range(8765, 8775):
+        if port == WEB_PORT:
+            continue
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/info", timeout=0.4) as response:
+                info = json.load(response)
+        except (OSError, ValueError):
+            continue
+        if info.get("app") == APP_NAME and info.get("installId") in (None, INSTALL_ID):
+            raise ValueError("Закройте другие окна этого клиента, дождитесь их завершения и повторите обновление.")
+
+
+def install_client_update(expected):
+    from pathlib import Path
+    from zipfile import BadZipFile
+    from обновить import apply_release, latest_update
+    if not UPDATE_LOCK.acquire(blocking=False):
+        return {"ok": False, "error": "Обновление уже выполняется."}
+    try:
+        require_other_clients_closed()
+        release = latest_update(VERSION)
+        if not release["available"] or release["version"] != expected:
+            raise ValueError("Предложенная версия изменилась. Проверьте обновления ещё раз.")
+        version = apply_release(Path(HERE), release, require_other_clients_closed)
+        return {"ok": True, "version": version}
+    except (OSError, ValueError, KeyError, TypeError, BadZipFile) as exc:
+        UPDATE_LOCK.release()
+        return {"ok": False, "error": f"Обновление не применено: {exc}"}
+
+
+def restart_self(reconnect=True):
     """Кнопка «Перезапуск»: отключиться от игры, запустить такой же сервер (тот же порт и профиль, сам зайдёт в игру), выйти.
     Окно (страница) то же: оно перезагрузится, когда новый сервер ответит."""
     import subprocess, sys
@@ -4845,7 +4905,7 @@ def restart_self():
     for k in ("--name",):                                    # профиль — тот, что сейчас открыт
         if k in args:
             i = args.index(k); del args[i:i + 2]
-    args = [a for a in args if a not in ("--connect", "--restart")] + ["--restart"] + (["--name", NAME] if NAME else []) + (["--connect"] if NAME else [])
+    args = [a for a in args if a not in ("--connect", "--restart")] + ["--restart"] + (["--name", NAME] if NAME else []) + (["--connect"] if NAME and reconnect else [])
     flags = 0x00000008 | 0x08000000                          # DETACHED_PROCESS | CREATE_NO_WINDOW
     subprocess.Popen([sys.executable, "-X", "utf8", os.path.join(HERE, "server.py")] + args, cwd=HERE,
                      creationflags=flags, close_fds=True)
