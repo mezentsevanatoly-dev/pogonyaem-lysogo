@@ -4769,7 +4769,7 @@ class H(BaseHTTPRequestHandler):
             elif u.path == "/api/profile":
                 self._json(MUD.profile.summary() if MUD.profile else {})
             elif u.path == "/api/alias-buttons":
-                self._json({"profile": NAME, "buttons": load_alias_buttons(NAME)})
+                self._json({"profile": NAME, **load_alias_buttons(NAME)})
             elif u.path == "/api/triggers":
                 if MUD.profile and "on" in q:      # без on — только прочитать (раньше выключало триггеры)
                     MUD.profile.enabled = q.get("on") == "1"
@@ -5033,13 +5033,17 @@ def alias_buttons_path(name):
 
 
 def load_alias_buttons(name):
-    if not name:
-        return []
-    try:
-        with open(alias_buttons_path(name), encoding="utf-8") as f:
-            return validate_alias_buttons(json.load(f))
-    except (OSError, ValueError):
-        return []
+    if name:
+        try:
+            with open(alias_buttons_path(name), encoding="utf-8") as f:
+                saved = json.load(f)
+            if isinstance(saved, list):  # первая версия хранила только список кнопок
+                return {"locked": False, "buttons": validate_alias_buttons(saved)}
+            if isinstance(saved, dict):
+                return {"locked": saved.get("locked") is True, "buttons": validate_alias_buttons(saved.get("buttons"))}
+        except (OSError, ValueError):
+            pass
+    return {"locked": False, "buttons": []}
 
 
 def validate_alias_buttons(buttons):
@@ -5082,18 +5086,55 @@ def update_alias_buttons(data, run=False):
         return {"ok": True}
     try:
         buttons = validate_alias_buttons(data.get("buttons"))
+        locked = data.get("locked", load_alias_buttons(name)["locked"])
+        if not isinstance(locked, bool):
+            raise ValueError("Неверное значение фиксации кнопок.")
+        layout = {"buttons": buttons, "locked": locked}
+        edit = data.get("aliasEdit")
+        alias_line = prepare_alias_button_edit(mud.profile, edit, buttons) if edit is not None else None
         import tempfile
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=HERE, delete=False) as f:
-            temp = f.name
-            json.dump(buttons, f, ensure_ascii=False, indent=2)
+        temp = None
         try:
+            with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=HERE, delete=False) as f:
+                temp = f.name
+                json.dump(layout, f, ensure_ascii=False, indent=2)
+            if alias_line:
+                mud.profile.save_line(*alias_line)
+                mud.emit("profile", True)
             os.replace(temp, alias_buttons_path(name))
         finally:
-            if os.path.exists(temp):
+            if temp and os.path.exists(temp):
                 os.unlink(temp)
-        return {"ok": True, "buttons": buttons}
+        return {"ok": True, **layout}
     except (OSError, ValueError) as exc:
         return {"ok": False, "error": str(exc)}
+
+
+def prepare_alias_button_edit(profile, edit, buttons):
+    from jmcprofile import args_of
+
+    if not isinstance(edit, dict):
+        raise ValueError("Неверная настройка алиаса.")
+    original, name, body = edit.get("original"), edit.get("name"), edit.get("body")
+    if not isinstance(original, str) or original not in profile.aliases:
+        raise ValueError("Выбранный алиас больше не существует.")
+    if not isinstance(name, str) or not re.fullmatch(r"[^\s;{}]{1,80}", name):
+        raise ValueError("Имя алиаса должно быть одним словом.")
+    if not isinstance(body, str) or not body.strip() or len(body) > 4000 or any(c in body for c in ("\r", "\n", "\x00")):
+        raise ValueError("Введите тело алиаса одной строкой.")
+    if name != original and name in profile.aliases:
+        raise ValueError("Алиас с таким именем уже существует. Выберите другое имя.")
+    if not any(item["alias"] == name for item in buttons):
+        raise ValueError("Выберите кнопку для изменяемого алиаса.")
+    old = profile.aliases[original]
+    group = old["group"] or "default"
+    body = body.strip()
+    line = f"#alias {{{name}}} {{{body}}} {{{group}}}"
+    if args_of(line) != ["#alias", name, body, group]:
+        raise ValueError("Проверьте фигурные скобки в теле алиаса.")
+    if name == original and body == old["body"]:
+        return None
+    return (old["i"] if name == original else -1), line
 
 
 def account_file(name=None):

@@ -8,13 +8,13 @@
 
 | Если у вас | Что скачать |
 | --- | --- |
-| Друид | [Сборка «Друид»](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.5/Pogonyaem-lysogo-1.5-Druid.zip) |
-| Варвар | [Сборка «Барб»](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.5/Pogonyaem-lysogo-1.5-Barbarian.zip) |
-| Паладин | [Сборка «Палад»](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.5/Pogonyaem-lysogo-1.5-Paladin.zip) |
-| Некромант | [Сборка «Некр»](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.5/Pogonyaem-lysogo-1.5-Necromancer.zip) |
-| Клиент уже установлен | [Пакет обновления до 1.5](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.5/Pogonyaem-lysogo-Update-1.5.zip) |
+| Друид | [Сборка «Друид»](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Druid.zip) |
+| Варвар | [Сборка «Барб»](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Barbarian.zip) |
+| Паладин | [Сборка «Палад»](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Paladin.zip) |
+| Некромант | [Сборка «Некр»](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Necromancer.zip) |
+| Клиент уже установлен | [Пакет обновления до 1.6](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-Update-1.6.zip) |
 
-Все файлы и контрольные суммы собраны на [странице версии 1.5](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/tag/v1.5).
+Все файлы и контрольные суммы собраны на [странице версии 1.6](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/tag/v1.6).
 
 1. Для первой установки распакуйте полный архив класса в отдельную папку, например в «Документы».
 2. Дважды щёлкните **`Погоняем лысого.vbs`** и выберите профиль класса. Через **«+ Новый профиль»** можно создать чистый профиль или импортировать свой `.set`.
@@ -57,9 +57,9 @@
 
 ### Кнопки алиасов
 
-Откройте **Опции → Кнопки алиасов**. Выберите существующий алиас, введите название кнопки и укажите масштаб. На один алиас можно создать одну кнопку. Через **«Изменить»** можно поменять её подпись, масштаб или назначить другой алиас. Сам текст алиаса редактируется в **Опции → Алиасы и триггеры**.
+Откройте **Опции → Кнопки алиасов**. Выберите существующий алиас. Конструктор покажет его имя и тело команды. Если оставить имя, изменится тело выбранного алиаса. Если ввести другое имя, например `фраг1`, появится новый алиас, а исходный останется. Кнопка будет выполнять сохранённый алиас.
 
-Нажмите **«Расставить кнопки»**, перетащите кнопки в нужные места и нажмите **«Готово»**. При расстановке нажатия только перемещают кнопки. В обычном режиме нажатие выполняет назначенный алиас. Кнопки лежат поверх панелей клиента, а раскладка сохраняется отдельно для каждого профиля в `кнопки_<профиль>.json`.
+Подпись кнопки и масштаб настраиваются отдельно. Чтобы переместить кнопку, перетащите её мышью. Обычное нажатие выполняет алиас. Чекбокс **«Зафиксировать кнопки»** блокирует перемещение. Кнопки лежат поверх панелей клиента, а раскладка и фиксация сохраняются отдельно для каждого профиля в `кнопки_<профиль>.json`.
 
 ### Что в сборках классов
 
@@ -105,7 +105,7 @@
 Для установки без кнопки используйте пакет обновления:
 
 1. Закройте окна клиента.
-2. Скачайте [Update 1.5](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.5/Pogonyaem-lysogo-Update-1.5.zip) и распакуйте содержимое рядом с текущим `server.py`.
+2. Скачайте [Update 1.6](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-Update-1.6.zip) и распакуйте содержимое рядом с текущим `server.py`.
 3. Запустите **`Применить обновление.cmd`**. После сообщения об успешном обновлении откройте клиент как обычно.
 
 Пакет заменяет программу и документацию. **Профили, данные входа, ФК, гаги, журналы и рабочая база сохраняются.** Полный архив класса предназначен для отдельной папки. На копии клиента Олирона проверено, что после обновления профиль, аккаунт и база совпадают побайтно, а сохранённый вход доступен.
