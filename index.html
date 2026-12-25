@@ -1011,7 +1011,7 @@ function editor(){const e=document.createElement('div');e.className='ped';
  const save=document.createElement('button');save.className='p';save.textContent='Сохранить';save.onclick=async()=>{if(!ins[0].value.trim()){alert('Заполните первое поле');return}PROF=await j('/api/profile',{method:'POST',body:JSON.stringify({i:pedit.i,line:ta.value.replace(/\n/g,' ')})});pedit=null;render()};
  const del=document.createElement('button');del.textContent='Удалить';del.onclick=async()=>{if(!confirm('Удалить строку из профиля клиента?'))return;PROF=await j('/api/profile',{method:'POST',body:JSON.stringify({i:pedit.i,line:''})});pedit=null;render()};
  const cn=document.createElement('button');cn.textContent='Отмена';cn.onclick=()=>{pedit=null;render()};
- row.append(save);if(pedit.i>=0)row.append(del);row.append(cn);e.appendChild(row);
+  row.append(save);row.append(del);row.append(cn);e.appendChild(row);
  const hint=document.createElement('div');hint.style.cssText='font-size:11px;color:var(--mut)';hint.textContent='Из строки ввода: алиас йц ,убить 2.  ·  триг Вы запищали ,прыг  ·  -алиас йц  ·  -триг Вы запищали  ·  или как в JMC: #alias {имя} {команды}, #action {текст} {команды}.';e.appendChild(hint);
  setTimeout(()=>ins[0].focus(),0);return e}
 loadProf();

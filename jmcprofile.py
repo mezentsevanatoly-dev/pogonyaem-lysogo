@@ -8,9 +8,15 @@
 #group disable <группа>; в телах: ';', #N повтор, %0..%9, $переменные, #var/#variable, #if {условие} {то} {иначе}.
 Не умеет (пропускает, показывает в закладке): #scr, #showme, #math, #loop, #con и прочие # кроме названных.
 """
+import hashlib
 import os
 import re
 import time
+
+# BEGIN_BUILTIN_SHARED
+BUILTIN_SHARED = ()
+# END_BUILTIN_SHARED
+
 
 SUPPORTED_HASH = re.compile(r"^#(\d+|var|variable|if|unvar|unvariable|swap)\b", re.I)
 
@@ -106,9 +112,9 @@ class Profile:
         self.parse()
 
     def save_line(self, i, line):
-        """i — номер строки (-1 — добавить); пустая line — удалить."""
+        """i — номер строки профиля (-1 — добавить); строка общего списка сохраняется в активный файл."""
         if i is not None and i <= self.SHIPPED_INDEX_BASE:
-            return                                   # поставляемый data/фк.txt меняет только обновление
+            return
         if i is not None and i <= -2:
             self.save_shared(-2 - i, line)
             return
@@ -125,14 +131,22 @@ class Profile:
         self.parse()
 
     def shared_path(self):
-        """Личный общий файл фк.txt рядом с профилями: не заменяется обновлением."""
+        """Прежний корневой фк.txt рядом с профилями: не удаляется, только legacy fallback."""
         base_dir = getattr(self, "base_dir", None) or os.path.dirname(self.path)
         return os.path.join(base_dir, "фк.txt")
 
     def shipped_shared_path(self):
-        """Поставляемый файл общих правил data/фк.txt: заменяется обновлением клиента."""
+        """Единый поставляемый и обновляемый общий список data/фк.txt."""
         base_dir = getattr(self, "base_dir", None) or os.path.dirname(self.path)
         return os.path.join(base_dir, "data", "фк.txt")
+
+    def active_shared_path(self):
+        """Файл активного общего списка: data/фк.txt (или корневой fallback, если он действует)."""
+        if os.path.exists(self.shipped_shared_path()) or BUILTIN_SHARED:
+            return self.shipped_shared_path()
+        if os.path.exists(self.shared_path()):
+            return self.shared_path()
+        return self.shipped_shared_path()
 
     @staticmethod
     def _read_shared(path):
@@ -141,30 +155,108 @@ class Profile:
         except OSError:
             return []
 
+    def _write_shared(self, path, lines):
+        parent = os.path.dirname(path)
+        if parent and not os.path.isdir(parent):
+            os.makedirs(parent, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + ("\n" if lines else ""))
+
+    def marked_shared_path(self):
+        """Служебная метка последней поставляемой версии, чтобы не затирать правки пользователя."""
+        base_dir = getattr(self, "base_dir", None) or os.path.dirname(self.path)
+        return os.path.join(base_dir, "data", ".фк_поставлено")
+
+    def _can_persist_shared(self):
+        base_dir = getattr(self, "base_dir", None) or os.path.dirname(self.path)
+        return os.path.isdir(base_dir)
+
+    @staticmethod
+    def _shared_hash(lines):
+        return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
+
+    def _read_marker(self):
+        try:
+            with open(self.marked_shared_path(), encoding="utf-8") as f:
+                return f.read().strip()
+        except OSError:
+            return ""
+
+    def _write_marker(self, lines):
+        if not self._can_persist_shared():
+            return
+        try:
+            marker = self.marked_shared_path()
+            parent = os.path.dirname(marker)
+            if parent and not os.path.isdir(parent):
+                os.makedirs(parent, exist_ok=True)
+            with open(marker, "w", encoding="utf-8") as f:
+                f.write(self._shared_hash(lines) + "\n")
+        except OSError:
+            pass
+
+    def _builtin_shared(self):
+        return [x.strip() for x in BUILTIN_SHARED if str(x).strip()]
+
+    def _resolve_shared(self):
+        """Один активный список без объединения: data/фк.txt -> встроенный снимок -> корневой fallback."""
+        shipped = self.shipped_shared_path()
+        legacy = self.shared_path()
+        builtin = self._builtin_shared()
+        if os.path.exists(shipped):
+            existing = self._read_shared(shipped)
+            if builtin and existing != builtin:
+                # Нетронутый прежний поставляемый файл (в т.ч. из 1.7 без метки) обновляем снимком сборки.
+                # Если файл правил пользователь (метка есть и не совпадает с файлом), правки сохраняем.
+                marker = self._read_marker()
+                if marker == self._shared_hash(existing) or not marker:
+                    if self._can_persist_shared():
+                        try:
+                            self._write_shared(shipped, builtin)
+                            self._write_marker(builtin)
+                            return builtin, shipped, "shipped"
+                        except OSError:
+                            pass
+                    return builtin, shipped, "shipped"
+            elif builtin:
+                self._write_marker(builtin)
+            return existing, shipped, "shipped"
+        if builtin:
+            # Снимок из сборки материализуем в data/фк.txt: он становится фактическим активным списком.
+            if self._can_persist_shared():
+                try:
+                    self._write_shared(shipped, builtin)
+                    self._write_marker(builtin)
+                except OSError:
+                    pass
+            return builtin, shipped, "shipped"
+        if os.path.exists(legacy):
+            return self._read_shared(legacy), legacy, "shared"
+        return [], shipped, "none"
+
     def save_shared(self, j, line):
-        """j — номер строки в личном фк.txt (-1 — добавить); пустая line — удалить."""
+        """j — номер строки активного общего списка (-1 — добавить); пустая line — удалить."""
+        path = self.active_shared_path()
+        lines = list(self.shared)
         if j is not None and j < 0:
             if line.strip():
-                self.shared.append(line.strip())
-        elif j is not None and 0 <= j < len(self.shared):
+                lines.append(line.strip())
+        elif j is not None and 0 <= j < len(lines):
             if line.strip():
-                self.shared[j] = line.strip()
+                lines[j] = line.strip()
             else:
-                del self.shared[j]
-        with open(self.shared_path(), "w", encoding="utf-8") as f:
-            f.write("\n".join(self.shared) + "\n")
+                del lines[j]
+        self._write_shared(path, lines)
         self.parse()
 
     def parse(self):
         self.aliases, self.actions, self.hots, self.disabled = {}, [], {}, set()
-        self.shared = self._read_shared(self.shared_path())
-        self.shipped = self._read_shared(self.shipped_shared_path())
-        # порядок правил: профиль -> личный фк.txt -> поставляемый data/фк.txt.
-        # i личного фк.txt = -2 - j; i поставляемого = SHIPPED_INDEX_BASE - k.
-        # правило с тем же шаблоном, встретившееся позже, отбрасывается: дубль команды не сработает.
+        self.shared, self._shared_file, self.shared_source = self._resolve_shared()
+        self.shipped = list(self.shared) if self.shared_source == "shipped" else []
+        # Правила: профиль, затем ОДИН активный общий список. Два набора не объединяются.
+        # i строк общего списка = -2 - j. Повтор шаблона отбрасывается: команда не сработает дважды.
         entries = list(enumerate(self.lines))
         entries += [(-2 - j, x) for j, x in enumerate(self.shared)]
-        entries += [(self.SHIPPED_INDEX_BASE - k, x) for k, x in enumerate(self.shipped)]
         seen_patterns = set()
         for i, ln in entries:
             s = ln.strip()
@@ -192,7 +284,7 @@ class Profile:
                         rx, gmap = jmc_pattern(rest[0])
                     except re.error:
                         rx, gmap = None, {}
-                    source = "profile" if i >= 0 else ("shared" if i > self.SHIPPED_INDEX_BASE else "shipped")
+                    source = "profile" if i >= 0 else self.shared_source
                     self.actions.append({"i": i, "pattern": rest[0], "body": rest[1],
                                          "prio": rest[2] if len(rest) > 2 else "5",
                                          "group": rest[3] if len(rest) > 3 else "default",
@@ -221,24 +313,20 @@ class Profile:
             else:
                 new = "#action TEXT {%s} {%s} {%s} {%s}" % (key, body, rest[2] if len(rest) > 2 else "5", rest[3] if len(rest) > 3 else "claude")
                 old = next((t for t in self.actions if t["pattern"] == key), None)
-            if k == "#action":                    # группа «фк» — в общий файл фк.txt (для всех персонажей), остальное — в профиль
+            if k == "#action":                    # группа «фк» — в АКТИВНЫЙ общий список (data/фк.txt или fallback)
                 to_shared = (rest[3] if len(rest) > 3 else "") == "фк"
-                if old and old["i"] <= self.SHIPPED_INDEX_BASE:
-                    # поставляемое правило не правим: личное правило с тем же шаблоном его переопределит
-                    if to_shared:
-                        self.save_shared(-1, new)
-                    else:
-                        self.save_line(-1, new)
-                elif old and old["i"] <= -2:
-                    self.save_shared(-2 - old["i"], new if to_shared else "")
-                    if not to_shared:
-                        self.save_line(-1, new)
-                elif to_shared:
-                    if old:
+                if to_shared:
+                    if old and old["source"] == "profile":
                         self.save_line(old["i"], "")
-                    self.save_shared(-1, new)
+                    if old and old["source"] != "profile":
+                        self.save_shared(-2 - old["i"], new)
+                    else:
+                        self.save_shared(-1, new)
+                elif old and old["source"] == "profile":
+                    self.save_line(old["i"], new)
                 else:
-                    self.save_line(old["i"] if old else -1, new)
+                    # правило профиля с тем же шаблоном переопределит общий список, не меняя его
+                    self.save_line(-1, new)
             else:
                 self.save_line(old["i"] if old else -1, new)
             return ("заменён: " if old else "добавлен: ") + new
@@ -248,12 +336,12 @@ class Profile:
                    else next((t for t in self.actions if t["pattern"] == key), None))
             if not old:
                 return "не нашёл: " + key
-            if old["i"] <= self.SHIPPED_INDEX_BASE:
-                return "нельзя изменить: правило поставляется в data/фк.txt"
-            if old["i"] <= -2:
+            if old["source"] == "profile":
+                self.save_line(old["i"], "")
+            elif old["source"] in ("shipped", "shared"):
                 self.save_shared(-2 - old["i"], "")
             else:
-                self.save_line(old["i"], "")
+                return "нельзя изменить: " + key
             return "удалён: " + key
         if k in ("#variable", "#group") and len(a) >= 2:
             self.save_line(-1, line)
@@ -360,12 +448,9 @@ class Profile:
                 return ""
             if 0 <= i < len(self.lines):
                 return self.lines[i]
-            if self.SHIPPED_INDEX_BASE < i <= -2:
+            if i <= -2:
                 j = -2 - i
                 return self.shared[j] if 0 <= j < len(self.shared) else ""
-            if i <= self.SHIPPED_INDEX_BASE:
-                k = self.SHIPPED_INDEX_BASE - i
-                return self.shipped[k] if 0 <= k < len(self.shipped) else ""
             return ""
         return {"enabled": self.enabled, "file": self.path, "disabled_groups": sorted(self.disabled),
                 "aliases": [dict(a, line=ln(a["i"])) for a in self.aliases.values()],

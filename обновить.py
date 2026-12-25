@@ -19,6 +19,8 @@ LEGACY_FILES = ("server.py", "index.html", "jmcprofile.py", "Погоняем л
 UPDATER = "обновить.py"
 REPO = "mezentsevanatoly-dev/pogonyaem-lysogo"
 MAX_UPDATE_SIZE = 8 * 1024 * 1024
+EMBED_BEGIN = "# BEGIN_BUILTIN_SHARED"
+EMBED_END = "# END_BUILTIN_SHARED"
 
 
 def version_key(version: str) -> tuple[int, ...]:
@@ -64,11 +66,28 @@ def manifest_files(manifest: dict) -> tuple[str, ...]:
     return tuple(name for name in (*FILES[:-1], UPDATER, "VERSION") if name in manifest)
 
 
-def apply_update(install: Path, payload: Path) -> str:
+def embed_builtin_shared(jmc_text: str, lines: list[str]) -> str:
+    """Вставить снимок data/фк.txt в блок BUILTIN_SHARED jmcprofile.py при сборке пакета."""
+    if lines:
+        body = "# BEGIN_BUILTIN_SHARED\nBUILTIN_SHARED = (\n"
+        body += "".join(f"    {line!r},\n" for line in lines)
+        body += ")\n# END_BUILTIN_SHARED"
+    else:
+        body = "# BEGIN_BUILTIN_SHARED\nBUILTIN_SHARED = ()\n# END_BUILTIN_SHARED"
+    pattern = re.compile(r"# BEGIN_BUILTIN_SHARED\r?\n.*?\r?\n# END_BUILTIN_SHARED", re.S)
+    if not pattern.search(jmc_text):
+        raise ValueError("В jmcprofile.py нет блока BUILTIN_SHARED.")
+    return pattern.sub(lambda _m: body, jmc_text, count=1)
+
+
+def apply_update(install: Path, payload: Path, platform: str | None = None) -> str:
     if not all((install / name).is_file() for name in ("server.py", "index.html", "jmcprofile.py")):
         raise ValueError("Распакуйте пакет обновления в папку установленного клиента.")
     manifest = json.loads((payload / "manifest.json").read_text(encoding="utf-8"))
     names = manifest_files(manifest)
+    # server.py и index.html в пакете 1.8 — macOS-совместимые файлы опубликованной 1.7
+    # (одинаковые для Windows и macOS), поэтому их можно безопасно устанавливать на обеих платформах.
+    write_names = list(names)
 
     with tempfile.TemporaryDirectory(prefix=".update-", dir=install) as temp_path:
         temp = Path(temp_path)
@@ -80,6 +99,8 @@ def apply_update(install: Path, payload: Path) -> str:
             data = (payload / name).read_bytes()
             if hashlib.sha256(data).hexdigest() != manifest[name]:
                 raise ValueError(f"Пакет повреждён: {name}")
+            if name not in write_names:
+                continue
             incoming_file = incoming / name
             incoming_file.parent.mkdir(parents=True, exist_ok=True)
             incoming_file.write_bytes(data)
@@ -92,7 +113,7 @@ def apply_update(install: Path, payload: Path) -> str:
 
         replaced = []
         try:
-            for name in names:
+            for name in write_names:
                 target = install / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(incoming / name, target)
@@ -111,7 +132,7 @@ def apply_update(install: Path, payload: Path) -> str:
     return (install / "VERSION").read_text(encoding="utf-8").strip()
 
 
-def apply_release(install: Path, release: dict, before_install) -> str:
+def apply_release(install: Path, release: dict, before_install, platform: str | None = None) -> str:
     version = release["version"]
     version_key(version)
     url = f"https://github.com/{REPO}/releases/download/v{version}/Pogonyaem-lysogo-Update-{version}.zip"
@@ -136,19 +157,37 @@ def apply_release(install: Path, release: dict, before_install) -> str:
         if (payload / "VERSION").read_text(encoding="utf-8").strip() != version:
             raise ValueError("Версия в пакете отличается от версии релиза.")
         before_install()
-        return apply_update(install, payload)
+        return apply_update(install, payload, platform=platform)
 
 
-def build_update_archive(target: Path, source: Path) -> None:
-    names = (*FILES, UPDATER)
+def build_update_archive(target: Path, source: Path, legacy: bool = False) -> None:
+    file_names = LEGACY_FILES if legacy else FILES
+    names = (*file_names, UPDATER)
+    shared_path = source / "data" / "фк.txt"
+    shared_lines = [line.strip() for line in shared_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     manifest = {}
-    launcher = '@echo off\r\nchcp 65001 >nul\r\npython -X utf8 "%~dp0обновить.py"\r\npause\r\n'
-    instructions = ("Закройте клиент. Распакуйте архив рядом с текущим server.py.\n"
-                    "Запустите «Применить обновление.cmd», затем откройте клиент как обычно.\n"
-                    "Профили, аккаунты, ФК, гаги, журналы и рабочая база сохраняются.\n")
+    launcher = (
+        '@echo off\r\n'
+        'chcp 65001 >nul\r\n'
+        'if exist "%~dp0runtime\\python.exe" (\r\n'
+        '  "%~dp0runtime\\python.exe" -X utf8 "%~dp0обновить.py"\r\n'
+        ') else (\r\n'
+        '  python -X utf8 "%~dp0обновить.py"\r\n'
+        ')\r\n'
+        'pause\r\n'
+    )
+    instructions = (
+        "Закройте клиент. Распакуйте архив рядом с текущим server.py.\n"
+        "Windows: запустите «Применить обновление.cmd» (или runtime\\python.exe -X utf8 обновить.py).\n"
+        "macOS: python3 -X utf8 обновить.py — устанавливаются macOS-совместимые server.py и index.html.\n"
+        "Профили, аккаунты, ФК, гаги, журналы и рабочая база сохраняются.\n"
+        "Активный общий список ФК — data/фк.txt; корневой фк.txt не удаляется и остаётся fallback.\n"
+    )
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         for name in names:
             data = (source / name).read_bytes()
+            if name == "jmcprofile.py":
+                data = embed_builtin_shared(data.decode("utf-8"), shared_lines).encode("utf-8")
             manifest[name] = hashlib.sha256(data).hexdigest()
             archive.writestr("обновление/" + name, data)
         archive.writestr("обновление/manifest.json", json.dumps(manifest, ensure_ascii=False).encode())
@@ -156,6 +195,8 @@ def build_update_archive(target: Path, source: Path) -> None:
         archive.writestr(UPDATER, (source / UPDATER).read_bytes())
         archive.writestr("ОБНОВЛЕНИЕ.md", instructions.encode())
         archive.writestr("README.md", (source / "README.md").read_bytes())
+        # Для ручной распаковки: корневой data/фк.txt сразу становится активным списком.
+        archive.writestr("data/фк.txt", shared_path.read_bytes())
 
 
 def main():
@@ -164,7 +205,7 @@ def main():
         version = apply_update(install, install / "обновление")
     except (OSError, ValueError, TypeError) as exc:
         raise SystemExit(f"Обновление не применено: {exc}")
-    print(f"Клиент обновлён до версии {version}. Запустите «Погоняем лысого.vbs».")
+    print(f"Клиент обновлён до версии {version}.")
 
 
 if __name__ == "__main__":
