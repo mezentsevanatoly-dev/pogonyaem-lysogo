@@ -2,48 +2,28 @@
 
 Неофициальный графический клиент для МАД «Сфера Миров» (`sowmud.ru:5555`). В одном окне доступны текст игры, карта, движение, состояние группы и список мобов. Поддерживаются алиасы и триггеры в формате JMC, импорт профилей `.set` и отдельные окна для разных персонажей.
 
-## Со встроенным Python — Windows x64
+## Скачать
 
-Windows 10/11 x64, Python устанавливать не нужно. Архив полный — все четыре профиля; архивы по классам содержат один профиль.
+Текущая версия — **1.8**. В каждом полном архиве четыре публичных шаблона профилей — Друид, Барб, Палад и Некр — и единый общий список ФК `data/фк.txt` для всех профилей.
 
-- [Полный архив](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-1.7-Full-Windows-x64.zip)
-- [Друид](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-1.7-Druid-Windows-x64.zip)
-- [Варвар](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-1.7-Barbarian-Windows-x64.zip)
-- [Паладин](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-1.7-Paladin-Windows-x64.zip)
-- [Некромант](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-1.7-Necromancer-Windows-x64.zip)
+- [Windows x64 со встроенным Python](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.8/Pogonyaem-lysogo-1.8-Full-Windows-x64.zip). Windows 10/11 x64; Python устанавливать не нужно, нужен Microsoft Edge или Google Chrome.
+- [Windows x64 без встроенного Python](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.8/Pogonyaem-lysogo-1.8-Full.zip). Windows 10/11 x64; нужны [Python 3.10 или новее](https://www.python.org/downloads/) в PATH и Microsoft Edge или Google Chrome. Дополнительные пакеты Python не нужны.
+- [macOS](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.8/Pogonyaem-lysogo-1.8-macOS.zip). macOS 11 или новее и системный Python 3.10 или новее (с [python.org](https://www.python.org/downloads/) или Homebrew); встроенного Python в архиве нет, дополнительные пакеты Python не нужны.
 
-## Без встроенного Python
+[Пакет обновления установленного клиента](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.8/Pogonyaem-lysogo-Update-1.8.zip).
 
-Нужны Windows 10/11 x64, [Python 3.10 или новее](https://www.python.org/downloads/) в PATH и Microsoft Edge или Google Chrome. Дополнительные пакеты Python не нужны.
-
-- [Полный архив](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-1.7-Full.zip)
-- [Друид](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-1.7-Druid.zip)
-- [Варвар](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-1.7-Barbarian.zip)
-- [Паладин](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-1.7-Paladin.zip)
-- [Некромант](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-1.7-Necromancer.zip)
-
-## macOS
-
-Нужны macOS 11 или новее и системный Python 3.10 или новее (с [python.org](https://www.python.org/downloads/) или Homebrew). Встроенного Python в архиве нет, дополнительные пакеты Python не нужны.
-
-- [macOS-архив](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-1.7-macOS.zip)
+Архив версий / Releases: [все релизы и старые архивы](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases).
 
 Распакуйте архив целиком и дважды щёлкните **`Запустить клиент.command`**. Если macOS не пускает файл: правый клик → «Открыть» или выполните `xattr -dr com.apple.quarantine .`. Если Python не найден из Finder, укажите путь: `MAD_GRAPHICS_PYTHON=/путь/к/python3 ./"Запустить клиент.command"`. В архиве четыре шаблона профилей. Кнопки **«Обновить»** и **«Перезапуск»** работают и на macOS. Если в Python нет Tk, окно проверки присутствия заменяется баннером, автопроверка всё равно отвечает.
 
 ## Установка
 
 1. Распакуйте архив целиком в отдельную папку, например в «Документы».
-2. Запустите **`Запустить клиент.cmd`** для архива со встроенным Python или дважды щёлкните **`Погоняем лысого.vbs`** для архива без Python. Выберите один из четырёх шаблонов профиля или пункт `0` — он открывает выбор и создание профиля в окне браузера, где доступны **«+ Новый профиль»** с импортом `.set` JMC или новый пустой профиль.
+2. Запустите **`Запустить клиент.cmd`** для Windows со встроенным Python, дважды щёлкните **`Погоняем лысого.vbs`** для Windows без Python или **`Запустить клиент.command`** для macOS. Выберите один из четырёх шаблонов профиля (Друид, Барб, Палад, Некр) или пункт `0` — он открывает выбор и создание профиля в окне браузера, где доступны **«+ Новый профиль»** с импортом `.set` JMC или новый пустой профиль.
 3. Нажмите **«Подключиться»** или **F12**. Введите свои логин и пароль и нажмите **«Сохранить и войти»**. В профиле **Палад** впишите также игровое имя персонажа.
 4. После входа в группу откройте **Опции → Группа** и нажмите **гр**. Проверьте, что в таблице есть ваша строка, видна позиция и понятно, кто рядом.
 
 Встроенный Python запускается из папки `runtime` и не конфликтует с системным. Для другого персонажа запустите клиент ещё раз и выберите другой профиль: клиент ищет свободный локальный порт в диапазоне `8765–8774`, а уже открытый профиль в списке помечен как занятый.
-
-Клиент уже установлен: [Пакет обновления до 1.8](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.8/Pogonyaem-lysogo-Update-1.8.zip).
-
-Полные архивы 1.7 и их контрольные суммы собраны на [странице версии 1.7](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/tag/v1.7), пакет обновления 1.8 и его контрольная сумма — на [странице версии 1.8](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/tag/v1.8).
-
-Для первой установки распакуйте полный архив класса или общий полный архив в отдельную папку, например в «Документы», и запустите соответствующую сборку: **`Запустить клиент.cmd`** для архива со встроенным Python или **`Погоняем лысого.vbs`** для архива без Python. Через **«+ Новый профиль»** можно создать чистый профиль или импортировать свой `.set`. Для другого персонажа запустите клиент ещё раз и выберите другой профиль.
 
 ### Данные входа
 
