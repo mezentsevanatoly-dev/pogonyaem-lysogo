@@ -84,14 +84,86 @@ PALADIN = "олирон"
 ROUND = 2.5                                                    # раунд игры, с (справка РАУНД); все паузы снятия — в раундах
 LOOK_EVERY = 0.3                                               # «смотреть» в зоне: не чаще раза в N с (0.5 → 0.3, 26.11)
 
+# Некромант: доступные заклинания (название для группы, команда для «колд»).
+# Ротация — последовательность номеров (индексов) этих заклинаний; может повторяться.
+NECRO_SPELLS = (
+    ("доминирование", "доми"),
+    ("оковы тьмы", "око.тьм"),
+    ("облако яда", "обл.яд"),
+    ("оковы безмолвия", "око.безм"),
+    ("массовый вред", "м.вре"),
+    ("волна ужаса", "волна ужаса"),
+)
+NECRO_MAX_SLOTS = 9
+NECRO_CMDS = {"фраг", "рот", "крайс"} | {f"каст{i}" for i in range(1, NECRO_MAX_SLOTS + 1)}
+
 # Банк у Аватары Ямерты — клетка «Веранда» (vnum 90001, зона «Перекресток миров»):
 # game.db rooms 90001; описание клетки «...тут можно воспользоваться услугами БАНКА»;
 # лог 25.12 13:18:38 «Веранда» / «Аватара Ямерта стоит тут.».
 AVATAR_BANK_VNUM = "90001"
 AVATAR_BANK_AREA = "Перекресток миров"
 AVATAR_BANK_NAME = "Веранда"
+AVATAR_HUB_VNUM = "90017"                                      # Перекресток миров после «куп 1/2» у Аватары
 BANK_KEEP = 200000
 BANK_REPEAT_GRACE = 8.0                                        # не повторять тот же старый статус при быстром перезаходе
+MAP_STEP_TIMEOUT = 5.0                                         # ожидание подтверждения шага по MSDP, с
+MAP_PORTAL_TIMEOUT = 10.0                                      # ожидание перехода через портал/Аватару, с
+MAP_DOOR_RETRIES = 2                                           # попыток открыть/отпереть одну преграду в клетке
+AVATAR_PORTAL_DEST = {                                         # портал Перекрестка -> клетка в городе
+    "90053": "500001",                                         # Портал в Ривенделл -> Магический портал
+    "90065": "100014",                                         # Портал в Элендор -> Город Элендор
+    "90073": "115144",                                         # Портал в Геолант -> Город Геолант
+    "90098": "198065",                                         # Портал в Фелонад -> Город Фелонад
+    "90151": "450842",                                         # Портал в Гален -> Гален
+    "90159": "141039",                                         # Портал в Эрдер -> Эрдер
+}
+DOOR_CLOSED_RE = re.compile(r"^Попробуйте сначала открыть\s+(.+?)\.?\s*$", re.I)
+DOOR_SHUT_RE = re.compile(r"^(?!Вы\b|Вам\b|Не\b)(.+?)\s+закрыт[аоы]?\.?\s*$", re.I)
+DOOR_LOCKED_RE = re.compile(r"^(?!Вы\b|Вам\b|Не\b)(.+?)\s+заперт[аоы]?\.?\s*$", re.I)
+DOOR_NO_KEY_RE = re.compile(r"^(?:У вас нет (?:нужного |такого |подходящего )?ключа|"
+                            r"У вас не оказалось (?:нужного |такого |подходящего )?ключа|"
+                            r"Нет подходящего ключа|Ключ не подходит)\b", re.I)
+DOOR_CANT_RE = re.compile(r"^(?:Вы не можете (?:открыть|отпереть)|Похоже, (?:тут|здесь) нет|"
+                          r"Вы не видите здесь|Вам не открыть|Не получается открыть|Не удалось открыть)", re.I)
+DOOR_UNLOCKED_RE = re.compile(r"^Вы отперли\b", re.I)
+DOOR_OPENED_RE = re.compile(r"^Вы открыли\b", re.I)
+DOOR_ALREADY_RE = re.compile(r"^(?:.*уже открыт|.*не заперт|.*и так открыт)", re.I)
+MOVE_FAIL_RE = re.compile(r"^(?:Вы не можете идти в этом направлении|Вы не можете пройти|Вам не пройти|"
+                          r"Путь прегражден|Что-то мешает|Вам что-то мешает|Вы слишком устали|У вас нет сил|"
+                          r"Вы не можете двигаться|Вам лучше встать на ноги|Вы не можете это сделать)", re.I)
+MAP_ACTION_FAIL_RE = re.compile(r"^(?:У вас нет столько наличных|Не удалось|Нет пути|Путь не найден|"
+                                r"Вы не можете (?:купить|войти|пройти|использовать|сейчас)|"
+                                r"Здесь нет портала|Вы не видите здесь (?:портал|такого)|"
+                                r"Портал (?:закрыт|не работает)|Вам не войти|"
+                                r"Не хватает денег|У вас нет денег|"
+                                r"Подождите|Что вы хотите)", re.I)
+DOOR_ADJ_RE = re.compile(r"((ую|юю|ый|ий|ой|ые|ие|ое|ее|ая|яя|ых|их)(ся)?|ся|сь)$", re.I)
+
+
+def door_key_word(name):
+    """«железную дверь» -> «двер» (как в Двери.js: основа существительного без окончания)."""
+    words = (name or "").strip().split()
+    if not words:
+        return ""
+    noun = words[0]
+    for word in words:
+        if not DOOR_ADJ_RE.search(word):
+            noun = word
+            break
+    key = re.sub(r"[уюаяьиыео]+$", "", noun.lower(), flags=re.I)
+    return key if len(key) >= 3 else noun.lower()
+
+
+class MapRunStop(Exception):
+    pass
+
+
+class MapRunDetour(Exception):
+    """Шаг упёрся в преграду/неизвестный переход: можно искать обход по карте."""
+    def __init__(self, key, reason):
+        super().__init__(reason)
+        self.key = key
+        self.reason = reason
 
 IAC, DONT, DO, WONT, WILL, SB, SE, GA = 255, 254, 253, 252, 251, 250, 240, 249
 MSDP = 69
@@ -108,8 +180,11 @@ ANSI = re.compile(r"\x1b\[([0-9;]*)([A-Za-z])")
 # обычная и боевая строка состояния: «… 569067C [Айлина:Великолепное] [воин дроу:Великолепное] Вых:СЮ>>»
 # скобок бывает две и больше, а между первой и второй — дефис: «[я:…]-[защитник:…] [цель:…]» (а не только пробел)
 PROMPT = re.compile(r"^(?P<hp>\d+)H (?P<mp>\d+)M (?P<mv>\d+)V (?P<exp>\S+) (?P<coins>\d+)C "
-                    r"(?:(?P<conds>(?:\[[^\[\]]+\][ -]?)+) ?)?Вых:(?P<exits>\S*?)>+ ?")
+                    r"(?:(?P<conds>(?:\[[^\[\]]+\][ -]?)+) ?)?"
+                    r"(?P<extra>[^\r\n]*?)Вых:(?P<exits>\S*?)>+ ?")
 PROMPT_COND = re.compile(r"\[([^\[\]]+)\]")
+COL_LIST_HEAD = "Заголовок Название столбца"
+CD_READY = re.compile(r"^Вы (?:вновь|снова) можете использовать (?:заклинание|умение) '([^']+)'")
 
 
 def prompt_conditions(p):
@@ -257,14 +332,60 @@ def zone_rooms(zone):
 
 
 def dt_exits():
-    """ЗОНЫ\\дт_выходы.txt: (зона, клетка, направление) — ДТ, красные клетки, запреты."""
+    """ЗОНЫ\\дт_выходы.txt (+ запрет_выходы.txt): (зона, клетка, направление) — ДТ и запреты.
+
+    Зона и название клетки нормализуются (регистр, «ё», лишние пробелы); направление — буква N/S/E/W/U/D.
+    """
     out = set()
-    try:
-        for ln in open(os.path.join(ZONES_DIR, "дт_выходы.txt"), encoding="cp1251").read().splitlines():
+    short = {"с": "N", "ю": "S", "в": "E", "з": "W", "вв": "U", "вн": "D", "^": "U", "v": "D"}
+    for filename in ("дт_выходы.txt", "запрет_выходы.txt"):
+        try:
+            raw = open(os.path.join(ZONES_DIR, filename), "rb").read()
+        except OSError:
+            continue
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = raw.decode("cp1251", "replace")
+        for ln in text.splitlines():
+            ln = ln.strip()
+            if not ln or ln.startswith("#"):
+                continue
             p = ln.split(";")
-            if len(p) >= 3 and RUDIR.get(p[2].strip()):
-                out.add((p[1].strip().lower(), RUDIR[p[2].strip()]))
-    except OSError:
+            if len(p) < 3:
+                continue
+            zone, room, word = p[0].strip(), p[1].strip(), p[2].strip().lower()
+            d = RUDIR.get(word) or short.get(word) or (word.upper() if word in ("n", "s", "e", "w", "u", "d") else None)
+            if not zone or not room or not d:
+                continue
+            out.add((_dt_zone_key(zone), _dt_room_key(room), d))
+    return out
+
+
+def _dt_zone_key(z):
+    return re.sub(r"\s+", " ", (z or "").replace('"', "'").strip().lower().replace("ё", "е"))
+
+
+def _dt_room_key(n):
+    return re.sub(r"\s+", " ", (n or "").strip().lower().replace("ё", "е"))
+
+
+def dt_blocked(zone, room, d, dts=None):
+    """Выход (зона, клетка, направление) помечен как ДТ/запрет."""
+    if dts is None:
+        dts = dt_exits()
+    return (_dt_zone_key(zone), _dt_room_key(room), str(d or "").upper()) in dts
+
+
+def special_exits():
+    """Спецвыходы из карт Mapper: vnum -> [(команда, vnum назначения)]."""
+    out = defaultdict(list)
+    try:
+        c = db()
+        for r in c.execute("select vnum,cmd,target from room_specials"):
+            out[str(r["vnum"])].append((str(r["cmd"]), str(r["target"])))
+        c.close()
+    except sqlite3.Error:
         pass
     return out
 
@@ -377,13 +498,24 @@ def layout(zone):
         offx += max(loc[v][0] - x0 for v in vs) + 4
     layout_kind, matched = "bfs", 0
     c = db()
+    mpos = None
     try:
-        ml = mapper_layout(c, zone, rooms)
-    except Exception:
-        ml = None
-    if ml and ml[1] >= 0.5 * len(rooms):
-        mpos, matched = ml
-        layout_kind = "mapper"
+        pts = {str(r["vnum"]): (r["x"], r["y"], r["l"])
+               for r in c.execute("select vnum,x,y,l from room_points")
+               if str(r["vnum"]) in rooms}
+    except sqlite3.Error:
+        pts = {}
+    if pts and len(pts) >= 0.5 * len(rooms):
+        mpos, matched, layout_kind = pts, len(pts), "map"
+    else:
+        try:
+            ml = mapper_layout(c, zone, rooms)
+        except Exception:
+            ml = None
+        if ml and ml[1] >= 0.5 * len(rooms):
+            mpos, matched = ml
+            layout_kind = "mapper"
+    if mpos:
         right = max(p[0] for p in mpos.values()) + 4
         for v in rooms:
             if v in mpos:
@@ -409,13 +541,21 @@ def layout(zone):
                 if a < b:
                     edges.append([a, b])
             elif b not in rooms:
-                links.append([a, d, w[b][0] if b in w else "?"])
+                # [клетка, направление, зона, клетка назначения, название клетки назначения]
+                links.append([a, d, w[b][0] if b in w else "?", b, w[b][1] if b in w else ""])
+    sp_links = special_exits()
+    for a in rooms:
+        for cmd, b in sp_links.get(a, ()):
+            if cmd and b in w and b not in rooms and w[b][0] != zone:
+                # портальный спецвыход в другую зону: [клетка, команда, зона, клетка назначения, название]
+                links.append([a, cmd, w[b][0], b, w[b][1]])
     c.execute("CREATE TABLE IF NOT EXISTS room_flags (vnum TEXT, flag TEXT, PRIMARY KEY (vnum, flag))")
     hidden = [r["vnum"] for r in c.execute("select vnum from room_flags where flag='hidden'") if r["vnum"] in rooms]
     notes = notes_map(c, set(rooms))
     c.close()
     dts = dt_exits()
-    dt = [[v, d] for v, (n, ex) in rooms.items() for d in DIRW if (n.lower(), d) in dts]
+    dt = [[v, d] for v, (n, ex) in rooms.items() for d in DIRW
+          if (_dt_zone_key(zone), _dt_room_key(n), d) in dts]
     return {"zone": zone, "rooms": [[v, rooms[v][0], pos[v][0], pos[v][1], lvl[v]] for v in rooms],
             "edges": edges, "links": links, "hidden": hidden, "hid_links": hid_links, "notes": notes,
             "layout": layout_kind, "matched": matched, "dt": dt,
@@ -440,18 +580,22 @@ def notes_map(c, vset):
 
 
 def find_path(a, b):
+    a, b = str(a or ""), str(b or "")
+    w = load_world()
     g = {v: dict(r[2]) for v, r in load_world().items()}
     for x, ex in list(g.items()):                 # скрытые проходы: обратная связь
         for d, y in list(ex.items()):
             if y in g and d in OPP and OPP[d] not in g[y]:
                 g[y][OPP[d]] = x
+    dts = dt_exits()
     prev, q = {a: None}, deque([a])
     while q:
         v = q.popleft()
         if v == b:
             break
+        zone, name, _ = w.get(v, ("", "", {}))
         for d, n in g.get(v, {}).items():
-            if n not in prev:
+            if n not in prev and not dt_blocked(zone, name, d, dts):
                 prev[n] = (v, d); q.append(n)
     if b not in prev:
         return None
@@ -459,6 +603,144 @@ def find_path(a, b):
     while prev[b]:
         v, d = prev[b]
         out.append(d); b = v
+    return out[::-1]
+
+
+def _avatar_portal_destination(vnum, name, w):
+    """Куда ведёт «Портал в <город>» с Перекрёстка миров (известные переходы Аватары)."""
+    explicit = AVATAR_PORTAL_DEST.get(str(vnum))
+    if explicit and explicit in w:
+        return explicit
+    m = re.match(r"^Портал в\s+(.+)$", (name or "").strip(), re.I)
+    if not m:
+        return None
+    city = _dt_zone_key(m.group(1))
+    for v, (z, n, _) in w.items():
+        if _dt_room_key(n) != "портал в пустоту":
+            continue
+        zk = _dt_zone_key(z)
+        if zk == city or zk == "город " + city or zk.replace("город ", "") == city:
+            return v
+    if city in ("ривенделл", "ривен"):
+        for v, (z, n, _) in w.items():
+            if _dt_room_key(n) == "магический портал" and "ривенделл" in _dt_zone_key(z):
+                return v
+    return None
+
+
+def _is_avatar_portal_source(vnum, zone, name):
+    """Городской «Портал в пустоту» / магический портал Ривенделла ведёт на Веранду (90001)."""
+    nk = _dt_room_key(name)
+    if nk == "портал в пустоту":
+        return True
+    if str(vnum) == "500001" or (nk == "магический портал" and "ривенделл" in _dt_zone_key(zone)):
+        return True
+    return False
+
+
+def plan_route(a, b, avoid=None):
+    """Маршрут автобега: сначала по карте (без ДТ), иначе через порталы и переходы Аватары.
+
+    Возвращает список шагов {kind: move|portal|buy|special, from, to, dir?, cmd, ...} или None.
+    avoid — множество ключей уже заблокированных переходов: "move|откуда|N",
+    "portal|откуда|куда", "buy|откуда|куда", "special|откуда|куда|команда" (для поиска обхода).
+    """
+    a, b = str(a or ""), str(b or "")
+    avoid = set(avoid or ())
+    w = load_world()
+    if not a or not b or a not in w or b not in w:
+        return None
+    if a == b:
+        return []
+    dts = dt_exits()
+    specials = special_exits()
+    g = {v: dict(r[2]) for v, r in w.items()}
+    for x, ex in list(g.items()):
+        for d, y in list(ex.items()):
+            if y in g and d in OPP and OPP[d] not in g[y]:
+                g[y][OPP[d]] = x
+
+    def direct():
+        prev = {a: None}
+        q = deque([a])
+        while q:
+            v = q.popleft()
+            if v == b:
+                break
+            zone, name, _ = w[v]
+            for d, n in g.get(v, {}).items():
+                if n in prev or n not in w or d not in DIRW:
+                    continue
+                if dt_blocked(zone, name, d, dts):
+                    continue
+                if f"move|{v}|{d}" in avoid:
+                    continue
+                prev[n] = (v, {"kind": "move", "from": v, "to": n, "dir": d, "cmd": DIRW[d]})
+                q.append(n)
+        if b not in prev:
+            return None
+        out, cur = [], b
+        while prev[cur] is not None:
+            pv, st = prev[cur]
+            out.append(st)
+            cur = pv
+        return out[::-1]
+
+    steps = direct()
+    if steps is not None:
+        return steps
+
+    prev = {a: None}
+    q = deque([a])
+    while q:
+        v = q.popleft()
+        if v == b:
+            break
+        zone, name, _ = w[v]
+
+        def push(n, st):
+            if n in prev or n not in w:
+                return
+            prev[n] = (v, st)
+            q.append(n)
+
+        for d, n in g.get(v, {}).items():
+            if n in w and d in DIRW and not dt_blocked(zone, name, d, dts):
+                if f"move|{v}|{d}" in avoid:
+                    continue
+                push(n, {"kind": "move", "from": v, "to": n, "dir": d, "cmd": DIRW[d]})
+        # Порталы Аватары идут раньше общих спецвыходов карт: подтверждённая команда
+        # игры — «войти портал» (а не «войти» из Mapper), и шаг остаётся kind=portal.
+        if _is_avatar_portal_source(v, zone, name) and AVATAR_BANK_VNUM in w:
+            if f"portal|{v}|{AVATAR_BANK_VNUM}" not in avoid:
+                push(AVATAR_BANK_VNUM, {"kind": "portal", "from": v, "to": AVATAR_BANK_VNUM,
+                                        "cmd": "войти портал", "label": "портал → Веранда (Аватара)"})
+        if v == AVATAR_BANK_VNUM and AVATAR_HUB_VNUM in w:
+            if f"buy|{v}|{AVATAR_HUB_VNUM}" not in avoid:
+                push(AVATAR_HUB_VNUM, {"kind": "buy", "from": v, "to": AVATAR_HUB_VNUM,
+                                       "cmd": "куп 1", "group_cmd": "куп 2",
+                                       "label": "Аватара: перенос на Перекрёсток"})
+        if (_dt_zone_key(zone) == _dt_zone_key("Перекресток миров")
+                and _dt_room_key(name).startswith("портал в ")
+                and _dt_room_key(name) != "портал в пустоту"):
+            dest = _avatar_portal_destination(v, name, w)
+            if dest and dest in w and f"portal|{v}|{dest}" not in avoid:
+                push(dest, {"kind": "portal", "from": v, "to": dest,
+                            "cmd": "войти портал", "label": f"{name} → {w[dest][0]}"})
+        for cmd, n in specials.get(v, ()):
+            if not cmd or not n or re.match(r"^куп\s+[12]\b", cmd.strip(), re.I):
+                continue                          # платные порталы Аватары обрабатываются отдельным шагом buy
+            if f"special|{v}|{n}|{cmd}" in avoid:
+                continue
+            push(n, {"kind": "special", "from": v, "to": n, "cmd": cmd,
+                     "label": f"портал: {cmd}"})
+    if b not in prev:
+        return None
+    out, cur = [], b
+    while prev[cur] is not None:
+        pv, st = prev[cur]
+        out.append(st)
+        cur = pv
     return out[::-1]
 
 
@@ -1231,8 +1513,16 @@ class Mud:
         self.agri = None                # автокаст: None — как раньше (в своих зонах), True — «гг !агри» (везде), False — «гг !неагри» (нигде)
         self.leader_name = None         # текущий лидер группы (№1 в таблице) — помним с момента входа в группу
         self.profile = None
+        self.necro = None               # ротация некроманта: {rotation: [индексы], announce: bool}
+        self.necro_lock = threading.RLock()
         self.grp = None                 # разбираемая таблица группы
         self.group = None               # последняя таблица группы
+        self.column_catalog = None      # список столбцов из «столбцы список»: [{header, name}, ...]
+        self.cols_capture = None        # накопление строк списка столбцов
+        self.cols_active = False        # сейчас читаем список столбцов
+        self.cols_quiet = False         # список запрошен конструктором — не показывать в окне игры
+        self.fl_cols = False            # фильтр окна игры: строки списка столбцов скрыты
+        self.status_format = None        # последний формат строки статуса из команды «статус»
         self.look_queue = []            # [(позиция, строка моба)]
         self.room_roster_revision = 0
         self.looking = collections.deque()      # активный автоосмотр и снимок его цели
@@ -1248,6 +1538,11 @@ class Mud:
         self.fl_block = []              # фильтр карты: накопленные строки возможного блока карты [(строка, длина приглашения)]
         self.pw_sent = False            # сохранённый пароль уже отправляли
         self.pw_bad = False             # игра ответила «Неправильный пароль» — больше сам не отправляю
+        self.msdp_room_seq = 0          # счётчик обновлений комнаты по MSDP (подтверждение шагов автобега)
+        self.map_run = None             # активный автобег с карты
+        self.map_run_lock = threading.RLock()
+        self.map_run_evt = threading.Event()
+        self.map_run_lines = deque()    # строки игры для обработки преград/ошибок автобега
 
     # ---------- в браузер ----------
     def emit(self, kind, data):
@@ -1255,11 +1550,50 @@ class Mud:
         for q in list(self.subs):
             q.put(msg)
 
+    # ---------- список столбцов из «столбцы список» ----------
+    @staticmethod
+    def columns_row(line):
+        """Строка списка столбцов: « H        здоровье» (формат игры « %-9s%s»)."""
+        if len(line) < 11 or line[0] != " ":
+            return None
+        header, name = line[1:10].strip(), line[10:].strip()
+        return {"header": header, "name": name} if header and name else None
+
+    def columns_begin(self):
+        self.cols_capture = []
+        self.cols_active = True
+
+    def columns_finish(self):
+        """Список столбцов закончился — запоминаем его для конструктора в «Опциях»."""
+        if not self.cols_active:
+            return
+        rows, self.cols_capture = self.cols_capture or [], None
+        self.cols_active = False
+        self.cols_quiet = False
+        self.fl_cols = False
+        if rows:
+            self.column_catalog = rows
+            self.emit("columns", rows)
+
+    def columns_timeout(self):
+        """Игра не ответила на «столбцы список» — снимаем режим ожидания/фильтр."""
+        if self.cols_active or self.cols_quiet:
+            self.cols_active = False
+            self.cols_capture = None
+            self.cols_quiet = False
+            self.fl_cols = False
+
+    def columns_idle_finish(self):
+        """Строки списка уже пришли, а приглашение задержалось — отдаём список, не ждём его."""
+        if self.cols_active and self.cols_capture:
+            self.columns_finish()
+
     def snapshot(self):
         return {"status": "on" if self.connected else "off", "cur": self.cur, "trail": list(self.trail),
                 "mobs": self.mobs, "st": self.st, "room": self.room, "card": self.card if self.card_vnum == (self.cur or {}).get("vnum") else None,
                 "minimap": self.minimap,
-                "group": self.group, "name": NAME}
+                "group": self.group, "name": NAME,
+                "columnCatalog": self.column_catalog, "statusFormat": self.status_format}
 
     # ---------- карта «реж карт да»: вырезать из потока в окно игры ----------
     def _fl_flush(self, out):
@@ -1278,6 +1612,17 @@ class Mud:
         plain = ANSI.sub("", raw).rstrip("\r")
         p = PROMPT.match(plain)
         rs = (plain[p.end():] if p else plain).rstrip()
+        if self.cols_quiet:                                 # список столбцов читает конструктор — в окно игры не выводим
+            if not self.fl_cols:
+                if COL_LIST_HEAD in rs:
+                    self.fl_cols = True
+                    if p:                                   # приглашение перед заголовком оставить
+                        out.append(plain[:p.end()] + "\n")
+                    return
+            else:
+                if rs.strip().startswith("---") or self.columns_row(rs):
+                    return
+                self.fl_cols = False
         show = time.time() < self.grp_show
         if self.fl_grp and not show:                        # таблица группы идёт только в окно группы
             if rs.startswith("---") or (not p and re.match(GROW, plain) and len(plain) > 20):
@@ -1361,6 +1706,8 @@ class Mud:
             self.finish_room()
             self.finish_card()
             self.finish_group()
+            if self.cols_active:
+                self.columns_finish()                        # приглашение после списка столбцов
         self.autologin(tail)
 
     def check_bad_pw(self, plain):
@@ -1567,6 +1914,8 @@ class Mud:
                         else:
                             self.send_alias(c)
         if self.state == "menu":                           # в меню аккаунта игровые строки не разбираем
+            if getattr(self, "map_run", None) and self.map_run.get("state") == "running":
+                self.stop_map_run("меню/смерть", quiet=True)
             if PROMPT.match(clean):
                 self.state = "game"
                 self.menu_sent = True
@@ -1578,6 +1927,8 @@ class Mud:
             return
         if clean.strip().startswith("Вы мертвы"):          # смерть: игра уходит в меню персонажа — там только выбор пункта
             self.state = "menu"
+            if getattr(self, "map_run", None) and self.map_run.get("state") == "running":
+                self.stop_map_run("смерть", quiet=True)
             with self.debuff_lock:
                 self.debuff_active.clear()
                 self.debuff_cleared.clear()
@@ -1591,6 +1942,7 @@ class Mud:
             return
         prompt = PROMPT.match(clean)
         game_line = (clean[prompt.end():] if prompt else clean).strip()
+        self.map_run_feed(game_line)
         self.track_area_xp(game_line)
         self.self_debuff_line(game_line)
         if self.paladin_name():
@@ -1621,8 +1973,6 @@ class Mud:
             self.creating = False                        # +1 пока недоступен — создаём обычную сложность
             self.emit("sys", "+1 пока нельзя (нужно ещё 8 заданий) — создаю обычную область")
             self.send_cmd("гг !обл созд север")
-        if "Вы вновь можете использовать умение 'перевязка'" in clean:
-            self.bandage_t = 0                            # кд перевязки кончилось — можно снова при низком хп
         if "пока не можете применять это заклинание" in low:
             self.quake_guard = time.time() + 4            # кд заклинания ещё не прошёл — не бьём в стену
         m_obl = re.match(r"^(.+?) потерял\S* часть своего мастерства", game_line)
@@ -1679,8 +2029,6 @@ class Mud:
             self.emit("sys", "сердце бури исцеляется — пронзить лучом")
             for _ in range(5):
                 self.send_raw("пронзить сердце бури")
-        if "снова можете" in low and "реген" in low:
-            self.regen_check()
         if getattr(self, "regen", None) is not None:
             m_r = re.search(r"(тадия|зорон).*?(\d+):(\d+)", low)
             if m_r:
@@ -1762,8 +2110,34 @@ class Mud:
             k = p.end()
             raw_tail = raw[len(cut_raw(raw, k)):]            # ANSI без приглашения — для лога тени
             clean, cols = clean[k:], cols[k:]
+            if self.cols_active and not clean.strip():
+                self.columns_finish()                        # приглашение после списка — список закончился
             if not clean.strip():
                 return
+        # список столбцов «столбцы список» (конструктор в «Опциях»)
+        if COL_LIST_HEAD in clean:
+            self.columns_begin()
+            return
+        if self.cols_active:
+            if clean.strip().startswith("---"):
+                return
+            row = self.columns_row(clean)
+            if row:
+                self.cols_capture.append(row)
+                return
+            self.columns_finish()
+        # формат строки статуса из команды «статус»
+        m_status = re.search(r"(?:Текущий формат статуса|Новый формат статуса для '[^']*'):\s*(.*?)\s*$", clean)
+        if m_status:
+            self.status_format = m_status.group(1)
+            self.emit("status_format", self.status_format)
+        # откат кд: «Вы вновь можете использовать заклинание/умение 'имя'»
+        m_cd = CD_READY.match(clean.strip())
+        if m_cd:
+            self.ability_ready(m_cd.group(1))
+        if clean.strip().startswith("Вы приняты в группу") and self.is_necro():
+            if self.necro_state().get("announce", True):
+                self.necro_say_info()
         # моб вошёл в комнату («Артиллерист I группы пришел с запада.») — землетрясение сразу, не ждём разбора комнаты
         if ARRIVE.match(clean.strip()) or re.search(r"\b(?:уш[её]л[аи]?|ушли|улетел[аи]?|убежал[аи]?)\b|R\.I\.P\.", clean):
             self.room_roster_revision += 1
@@ -2848,9 +3222,29 @@ class Mud:
         return (self.cur or {}).get("area", "") in ZONE_AREAS
 
     def regen_check(self):
-        """«Вы снова можете … регенерация» (кд 6 мин откатился): сразу спрашиваем «пгр реген» (одна цель за каст)."""
+        """«Вы вновь можете … регенерация» (кд 6 мин откатился): сразу спрашиваем «пгр реген» (одна цель за каст)."""
         self.regen_t = 0
         self.regen_keep()
+
+    def group_say(self, text):
+        """Сказать в группу, только если в таблице группы есть хотя бы один согрупник."""
+        members = (self.group or {}).get("members") or []
+        if len(members) < 2:
+            return False
+        self.send_raw("гг " + text)
+        return True
+
+    def ability_ready(self, name):
+        """Игра сказала «Вы вновь можете использовать … 'имя'»: снять свой кд и оповестить группу."""
+        key = (name or "").strip().lower()
+        if not key:
+            return
+        if key not in self.CD_GROUP_SKIP:                 # полиморф уже говорит «морф готов», корни слишком частые
+            self.group_say(key + " готово")
+        if key == "регенерация":
+            self.regen_check()
+        elif key == "перевязка":
+            self.bandage_t = 0                            # кд перевязки кончилось — можно снова при низком хп
 
     def regen_pick(self):
         r = getattr(self, "regen", None)
@@ -2987,7 +3381,7 @@ class Mud:
 
     def regen_pick_table(self, head, members):
         """Ответ «пгр реген»: у Тадии просто «Д» (свой родной реген) или «Н» — кидаю на себя; у неё таймер (наш каст висит) —
-        на Зорона. У обоих таймеры — тому, у кого меньше."""
+        на Зорона. У обоих таймеры — тому, у кого меньше. Зорона в группе нет, а у Тадии таймер — не кидаем."""
         col = next((w for w in head if w.lower().startswith("рег")), None)
         if not col:
             self.emit("sys", "регенерация: в «пгр реген» нет столбца — не кидаю")
@@ -2999,8 +3393,15 @@ class Mud:
             return (int(mm.group(1)) * 60 + int(mm.group(2))) if mm else None, x is not None
         t, _ = secs("тадия")
         z, z_in = secs("зорон")
-        tgt = "тадия" if t is None or not z_in else ("зорон" if z is None or z < t else "тадия")
-        self.regen_t = time.time() + 360                  # кд 6 мин
+        if t is None:
+            tgt = "тадия"
+        elif not z_in:                                    # Тадия уже под регеном, а другого в группе нет — не кидаем
+            self.regen_t = time.time() + 370
+            self.emit("sys", "регенерация: у Тадии ещё %d:%02d, Зорона нет — не кидаю" % divmod(t, 60))
+            return
+        else:
+            tgt = "зорон" if z is None or z < t else "тадия"
+        self.regen_t = time.time() + 370                  # кд 6 мин + запас: строка отката приходит чуть позже
         self.emit("sys", "регенерация: на %s (Тадия %s, Зорон %s)" % (tgt, t if t is not None else "без таймера",
                                                                      z if z is not None else ("без таймера" if z_in else "нет")))
         self.send_raw("очистить")
@@ -3440,6 +3841,9 @@ class Mud:
             self.st = st
             self.emit("st", st)
         if room_updated:
+            self.msdp_room_seq = getattr(self, "msdp_room_seq", 0) + 1
+            if getattr(self, "map_run_evt", None):
+                self.map_run_evt.set()
             coins = self.prompt_coins if getattr(self, "prompt_coins", None) is not None else self.st.get("coins")
             self.avatar_bank_deposit(coins)
 
@@ -3495,6 +3899,8 @@ class Mud:
 
     def disconnect(self):
         self.user_closed = True
+        if getattr(self, "map_run", None) and self.map_run.get("state") == "running":
+            self.stop_map_run("обрыв связи", quiet=True)
         try:
             self.sock.close()
         except Exception:
@@ -3531,6 +3937,8 @@ class Mud:
         if self.state in ("pass", "charset", "user", "off"):
             self.emit("sys", "Команда не отправлена: идёт вход в игру (пароль вводит человек).")
             return
+        if s.strip() and getattr(self, "map_run", None) and self.map_run.get("state") == "running":
+            self.stop_map_run("ручная команда", quiet=True)
         if self.state == "menu":
             self.emit("sys", "меню персонажа — команда уходит в игру как есть")   # не блокируем: смерть/выбор перса
         if self.state == "wait_pass" and s.strip() and not USER:        # человек сам ввёл имя аккаунта — запомнить
@@ -3668,6 +4076,8 @@ class Mud:
     def send_cmd(self, c):
         """Команда из алиаса/триггера: слова ЧЕК делает клиент, остальное уходит в игру."""
         w = c.strip().lower()
+        if self.is_necro() and self.necro_cmd(c):
+            return
         if w in ("ярон", "яроф"):
             self.yar_set(w == "ярон")
             return
@@ -3735,9 +4145,245 @@ class Mud:
         self.send_raw("след " + who)
         self.emit("sys", "след сбился — снова следую за " + who)
 
+    # ---------- некромант: ротация ----------
+    def is_necro(self):
+        """Профиль некроманта: маркер в профиле, старые переменные ротации или имя профиля."""
+        if not NAME:
+            return False
+        v = getattr(self.profile, "vars", None) or {}
+        if str(v.get("Класс", "")).strip().lower() in ("некр", "некромант", "necromancer"):
+            return True
+        if str(v.get("РотацияНекра", "")).strip() not in ("", "0"):
+            return True
+        if all(k in v for k in ("каст1", "каст2", "каст3", "каст4")):
+            return True
+        if self.profile and any(k in self.profile.aliases for k in ("крайс", "каст1", "каст2", "каст3", "каст4")):
+            return True
+        return (NAME or "").strip().lower() in ("некр", "некромант")
+
+    @staticmethod
+    def necro_spell_index(text):
+        t = re.sub(r"\s+", " ", str(text or "").strip().lower())
+        if not t:
+            return None
+        for i, (name, cmd) in enumerate(NECRO_SPELLS):
+            low, c = name.lower(), cmd.lower()
+            if t in (low, c, low.replace(" ", "."), low.replace(" ", ""),
+                     c.replace(".", " "), c.replace(".", "")):
+                return i
+        for i, (name, cmd) in enumerate(NECRO_SPELLS):
+            if name.lower().startswith(t) or cmd.lower().startswith(t):
+                return i
+        return None
+
+    def necro_rotation_from_vars(self):
+        """Начальная ротация из старых переменных каст1..кастN (для существующих профилей)."""
+        v = getattr(self.profile, "vars", None) or {}
+        out = []
+        for i in range(1, NECRO_MAX_SLOTS + 1):
+            val = str(v.get(f"каст{i}", "")).strip()
+            if not val:
+                continue
+            idx = self.necro_spell_index(val)
+            if idx is not None:
+                out.append(idx)
+        return out[:NECRO_MAX_SLOTS]
+
+    def necro_path(self):
+        return os.path.join(HERE, f"ротация_{NAME}.json")
+
+    def necro_state(self):
+        with self.necro_lock:
+            if self.necro is not None:
+                return self.necro
+            data = {}
+            try:
+                with open(self.necro_path(), encoding="utf-8") as f:
+                    raw = json.load(f)
+                if isinstance(raw, dict):
+                    data = raw
+            except (OSError, ValueError):
+                pass
+            rot = data.get("rotation")
+            if not (isinstance(rot, list) and all(isinstance(x, int) and 0 <= x < len(NECRO_SPELLS) for x in rot)):
+                rot = self.necro_rotation_from_vars()
+            if not rot:
+                rot = [0, 3, 4, 1]
+            self.necro = {"rotation": list(rot[:NECRO_MAX_SLOTS]),
+                          "announce": bool(data.get("announce", True))}
+            return self.necro
+
+    def necro_save(self):
+        if not NAME:
+            return False
+        with self.necro_lock:
+            st = self.necro_state()
+            path = self.necro_path()
+            try:
+                with open(path + ".tmp", "w", encoding="utf-8") as f:
+                    json.dump(st, f, ensure_ascii=False, indent=2)
+                os.replace(path + ".tmp", path)
+            except OSError:
+                return False
+            return True
+
+    def necro_configure(self, rotation=None, announce=None):
+        with self.necro_lock:
+            st = self.necro_state()
+            old_rot, old_ann = list(st["rotation"]), st["announce"]
+            if rotation is not None:
+                if not (isinstance(rotation, list) and 1 <= len(rotation) <= NECRO_MAX_SLOTS
+                        and all(isinstance(x, int) and 0 <= x < len(NECRO_SPELLS) for x in rotation)):
+                    return False
+                st["rotation"] = list(rotation)
+            if announce is not None:
+                st["announce"] = bool(announce)
+            if self.necro_save():
+                return True
+            st["rotation"], st["announce"] = old_rot, old_ann
+            return False
+
+    def necro_set_rotation(self, indices):
+        return self.necro_configure(rotation=indices)
+
+    def necro_messages(self):
+        st = self.necro_state()
+        cur = " ".join(f"{i + 1}.{NECRO_SPELLS[idx][0]}" for i, idx in enumerate(st["rotation"])
+                       if 0 <= idx < len(NECRO_SPELLS))
+        avail = " ".join(f"{i + 1}.{name}" for i, (name, _cmd) in enumerate(NECRO_SPELLS))
+        example = f"сказ {NAME} !рот 6 1 2 5"
+        return {"current": "текущая ротация:" + ((" " + cur) if cur else ""),
+                "available": "доступные заклинания: " + avail,
+                "example": "пример: " + example + ", инфо по ротации: гг !рот",
+                "example_command": example}
+
+    def necro_public(self):
+        st = self.necro_state()
+        return {"ok": True, "necro": True, "profile": NAME, "name": NAME,
+                "available": [{"name": name, "cmd": cmd} for name, cmd in NECRO_SPELLS],
+                "rotation": list(st["rotation"]), "announce": st["announce"],
+                "max_slots": NECRO_MAX_SLOTS, "messages": self.necro_messages()}
+
+    def necro_say_info(self):
+        m = self.necro_messages()
+        for text in (m["current"], m["available"], m["example"]):
+            self.send_raw("гг " + text)
+
+    def necro_say_current(self):
+        self.send_raw("гг " + self.necro_messages()["current"])
+
+    def necro_cast(self):
+        """фраг некроманта: каст текущей ротации (первый каст, пом, остальные)."""
+        rot = self.necro_state()["rotation"]
+        spells = [NECRO_SPELLS[idx][1] for idx in rot if isinstance(idx, int) and 0 <= idx < len(NECRO_SPELLS)]
+        if not spells:
+            return
+        self.send_raw("колд " + spells[0])
+        self.send_raw("пом")
+        for sp in spells[1:]:
+            self.send_raw("колд " + sp)
+
+    def necro_cmd(self, c):
+        """Команды некроманта: фраг, рот [номера...], крайс, кастN."""
+        if not self.is_necro():
+            return False
+        s = c.strip()
+        if not s:
+            return False
+        word = s.split()[0].lower()
+        rest = s[len(word):].strip()
+        args = re.split(r"[\s,]+", rest) if rest else []
+        if word == "фраг":
+            self.necro_cast()
+            return True
+        if word == "рот":
+            if not args:
+                self.necro_say_info()
+                return True
+            idxs = []
+            for a in args:
+                if a.isdigit():
+                    n = int(a)
+                    if 1 <= n <= len(NECRO_SPELLS):
+                        idxs.append(n - 1)
+                    else:
+                        self.send_raw("гг !рот: нет заклинания %s" % a)
+                        return True
+                else:
+                    idx = self.necro_spell_index(a)
+                    if idx is None:
+                        self.send_raw("гг !рот: нет заклинания %s" % a)
+                        return True
+                    idxs.append(idx)
+            if len(idxs) > NECRO_MAX_SLOTS:
+                self.send_raw("гг !рот: не больше %d заклинаний" % NECRO_MAX_SLOTS)
+                return True
+            if not self.necro_set_rotation(idxs):
+                self.send_raw("гг !рот: не удалось сохранить ротацию")
+                return True
+            self.necro_say_current()
+            return True
+        if word == "крайс":
+            if len(args) == 4:
+                idxs = [self.necro_spell_index(a) for a in args]
+                if any(x is None for x in idxs):
+                    self.send_raw("гг !рот: не понял заклинание")
+                    return True
+                if not self.necro_set_rotation(idxs):
+                    self.send_raw("гг !рот: не удалось сохранить ротацию")
+                else:
+                    self.necro_say_current()
+                return True
+            if len(args) == 2 and all(re.fullmatch(r"каст[1-9]", a.lower()) for a in args):
+                i, j = int(args[0][4:]) - 1, int(args[1][4:]) - 1
+                rot = list(self.necro_state()["rotation"])
+                if 0 <= i < len(rot) and 0 <= j < len(rot):
+                    rot[i], rot[j] = rot[j], rot[i]
+                    if not self.necro_set_rotation(rot):
+                        self.send_raw("гг !рот: не удалось сохранить ротацию")
+                    else:
+                        self.necro_say_current()
+                return True
+            return True
+        m = re.fullmatch(r"каст([1-9])", word)
+        if m:
+            n = int(m.group(1)) - 1
+            rot = list(self.necro_state()["rotation"])
+            if args:
+                idx = self.necro_spell_index(" ".join(args))
+                if idx is None:
+                    self.send_raw("гг !рот: нет заклинания %s" % " ".join(args))
+                    return True
+                if n < len(rot):
+                    rot[n] = idx
+                else:
+                    rot.append(idx)
+            elif 0 <= n < len(rot):
+                rot.pop(n)
+            if not rot:
+                self.send_raw("гг !рот: нужна хотя бы одна ротация")
+                return True
+            if not self.necro_set_rotation(rot):
+                self.send_raw("гг !рот: не удалось сохранить ротацию")
+            else:
+                self.necro_say_current()
+            return True
+        return False
+
+    def necro_setup(self):
+        """При загрузке профиля: зарезервировать команды ротации и поднять её состояние."""
+        if not self.profile:
+            return
+        if self.is_necro():
+            self.profile.reserved = set(NECRO_CMDS)
+            self.necro_state()
+        else:
+            self.profile.reserved = set()
+
     # ---------- друид (Тадия): полиморф по целям лидера, землетрясение -> живые корни ----------
     DRUID = ("тадия",)
     CD_FALLBACK = {"корни": 30, "поли": 300}           # кд (с): корни 30 с, полиморф 5 мин; сообщение «Вы вновь можете…» сбрасывает раньше
+    CD_GROUP_SKIP = {"живые корни", "полиморф"}        # полиморф уже озвучен «морф готов», корни слишком частые
 
     def cd_ready(self, k):
         return time.time() >= getattr(self, "cd_until", {}).get(k, 0)
@@ -3871,6 +4517,328 @@ class Mud:
         self.cd_start("поли")
         self.send_raw("к полим " + t)
         self.chek_say("полиморф: к полим " + t)
+
+    # ---------- автобег с карты: шаг по MSDP, преграды, известные переходы Аватары ----------
+    def map_run_say(self, s):
+        self.emit("sys", "АВТОБЕГ: " + s)
+
+    def map_run_status(self):
+        with self.map_run_lock:
+            r = self.map_run
+            if not r:
+                return {"active": False, "state": "idle", "dest": None, "from": None,
+                        "i": 0, "total": 0, "error": None, "route": []}
+            return {"active": r.get("state") == "running" and not r.get("stop"),
+                    "state": r.get("state", "idle"), "dest": r.get("dest"), "from": r.get("from"),
+                    "i": int(r.get("i", 0)), "total": len(r.get("route") or []),
+                    "error": r.get("error"), "route": r.get("route") or []}
+
+    def map_run_feed(self, line):
+        text = (line or "").strip()
+        if not text:
+            return
+        with self.map_run_lock:
+            r = self.map_run
+            if not r or r.get("state") != "running":
+                return
+            self.map_run_lines.append(text)
+            if len(self.map_run_lines) > 200:
+                self.map_run_lines.popleft()
+            self.map_run_evt.set()
+
+    def map_run_take_lines(self):
+        with self.map_run_lock:
+            lines = list(self.map_run_lines)
+            self.map_run_lines.clear()
+            self.map_run_evt.clear()
+            return lines
+
+    def map_run_clear_lines(self):
+        with self.map_run_lock:
+            self.map_run_lines.clear()
+            self.map_run_evt.clear()
+
+    def map_run_grouped(self):
+        members = (self.group or {}).get("members") or []
+        if len(members) > 1:
+            return True
+        try:
+            return bool(self.partner_in_group())
+        except Exception:
+            return False
+
+    def stop_map_run(self, why="", quiet=False):
+        with self.map_run_lock:
+            r = self.map_run
+            if not r or r.get("state") != "running":
+                state = r.get("state") if r else "idle"
+                if not quiet and why:
+                    self.map_run_say(why)
+                return {"ok": True, "active": False, "state": state}
+            r["stop"] = True
+            r["error"] = why or "остановлен"
+            self.map_run_evt.set()
+        if not quiet:
+            self.map_run_say("остановлен" + (": " + why if why else ""))
+        return {"ok": True, "active": False, "state": "stopping", "dest": r.get("dest")}
+
+    def start_map_run(self, dest):
+        dest = str(dest or "").strip()
+        if not dest:
+            return {"ok": False, "error": "не выбрана клетка"}
+        if self.state != "game" or not self.connected:
+            self.map_run_say("нет подключения к игре")
+            return {"ok": False, "error": "нет подключения к игре"}
+        v0 = str((self.cur or {}).get("vnum") or "")
+        if not v0:
+            self.map_run_say("неизвестна текущая клетка")
+            return {"ok": False, "error": "неизвестна текущая клетка"}
+        w = load_world()
+        if dest not in w:
+            msg = f"клетка {dest} не найдена на карте"
+            self.map_run_say(msg)
+            return {"ok": False, "error": msg}
+        route = plan_route(v0, dest)
+        if route is None:
+            msg = f"пути {v0} → {dest} нет"
+            self.map_run_say(msg)
+            return {"ok": False, "error": msg}
+        with self.map_run_lock:
+            old = self.map_run
+            if old and old.get("state") == "running":
+                old["stop"] = True
+                old["error"] = "новый запуск"
+                self.map_run_evt.set()
+            old_thread = old.get("thread") if old else None
+        if old_thread and old_thread.is_alive() and old_thread is not threading.current_thread():
+            old_thread.join(timeout=0.5)
+        with self.map_run_lock:
+            run = {"from": v0, "dest": dest, "route": route, "i": 0, "state": "running",
+                   "stop": False, "error": None, "started": time.time(), "door_tries": {},
+                   "blocked": set(), "thread": None}
+            self.map_run = run
+            self.map_run_lines.clear()
+            self.map_run_evt.clear()
+        if not route:
+            with self.map_run_lock:
+                run["state"] = "done"
+            self.map_run_say(f"уже на месте: {dest} ({w[dest][1]})")
+            self.emit("run", self.map_run_status())
+            return {"ok": True, "route": route, "steps": 0, "state": "done", "dest": dest, "from": v0}
+        via = " через Аватару" if any(s.get("kind") != "move" for s in route) else ""
+        self.map_run_say(f"маршрут {v0} → {dest}: шагов {len(route)}{via}")
+        self.emit("run", self.map_run_status())
+        th = threading.Thread(target=self.map_run_loop, args=(run,), daemon=True)
+        run["thread"] = th
+        th.start()
+        return {"ok": True, "route": route, "steps": len(route), "state": "running",
+                "dest": dest, "from": v0, "via_avatar": bool(via)}
+
+    def _map_run_finish(self, run, state, error=None, message=None):
+        with self.map_run_lock:
+            run["state"] = state
+            run["error"] = error
+            current = self.map_run is run
+        if current:
+            if message:
+                self.map_run_say(message)
+            self.emit("run", self.map_run_status())
+
+    def map_run_loop(self, run):
+        try:
+            while run.get("i", 0) < len(run.get("route") or []):
+                if run.get("stop"):
+                    raise MapRunStop(run.get("error") or "остановлено")
+                if self.state != "game":
+                    raise MapRunStop("не в игре")
+                if not self.connected:
+                    raise MapRunStop("обрыв связи")
+                step = run["route"][run["i"]]
+                try:
+                    ok, err = self.map_run_step(run, step)
+                except MapRunDetour as det:
+                    cur_v = str((self.cur or {}).get("vnum") or "")
+                    if cur_v and cur_v != str(step.get("from")):
+                        raise MapRunStop(det.reason)
+                    blocked = run.setdefault("blocked", set())
+                    blocked.add(det.key)
+                    new_route = plan_route(cur_v or step.get("from"), run["dest"], avoid=blocked)
+                    if new_route is not None:
+                        run["route"] = new_route
+                        run["i"] = 0
+                        self.map_run_say(f"обход: {det.reason}; новый маршрут {len(new_route)} шагов")
+                        if self.map_run is run:
+                            self.emit("run", self.map_run_status())
+                        continue
+                    raise MapRunStop(det.reason + "; обхода нет")
+                if not ok:
+                    raise MapRunStop(run.get("error") if run.get("stop") else (err or "шаг не выполнен"))
+                run["i"] += 1
+                if self.map_run is run:
+                    self.emit("run", self.map_run_status())
+            name = (load_world().get(run["dest"]) or ["", "?"])[1]
+            self._map_run_finish(run, "done", None, f"на месте: {run['dest']} ({name})")
+        except MapRunStop as e:
+            self._map_run_finish(run, "stopped", str(e), "стоп: " + str(e))
+        except Exception as e:
+            self._map_run_finish(run, "error", repr(e), "сбой: %r" % (e,))
+
+    def map_run_step(self, run, step):
+        cur_v = str((self.cur or {}).get("vnum") or "")
+        if cur_v != str(step.get("from")):
+            return False, f"сбился: ожидали {step.get('from')}, сейчас {cur_v}"
+        kind = step.get("kind")
+        if kind == "move":
+            return self.map_run_move(run, step)
+        if kind == "portal":
+            return self.map_run_action(run, step, step.get("cmd") or "войти портал")
+        if kind == "special":
+            return self.map_run_action(run, step, step.get("cmd") or "")
+        if kind == "buy":
+            cmd = (step.get("group_cmd") if self.map_run_grouped() else step.get("cmd")) or "куп 1"
+            return self.map_run_action(run, step, cmd)
+        return False, f"неизвестный шаг {kind!r}"
+
+    def map_run_action(self, run, step, cmd):
+        start, expected = str(step.get("from") or ""), str(step.get("to") or "")
+        kind = step.get("kind")
+        self.map_run_clear_lines()
+        seq = getattr(self, "msdp_room_seq", 0)
+        self.send_raw(cmd)
+        deadline = time.monotonic() + MAP_PORTAL_TIMEOUT
+        while time.monotonic() < deadline:
+            if run.get("stop"):
+                return False, run.get("error") or "остановлено"
+            if self.state != "game":
+                return False, "не в игре"
+            for text in self.map_run_take_lines():
+                if MAP_ACTION_FAIL_RE.match(text.strip()):
+                    key = (f"special|{start}|{expected}|{cmd}" if kind == "special"
+                           else f"{kind}|{start}|{expected}")
+                    raise MapRunDetour(key, f"«{cmd}»: {text.strip()[:100]}")
+            if getattr(self, "msdp_room_seq", 0) > seq:
+                ev = str((self.cur or {}).get("vnum") or "")
+                if ev and ev != start:
+                    if ev == expected:
+                        return True, ""
+                    return False, f"телепорт/сбился после «{cmd}»: ожидали {expected}, пришли {ev}"
+                seq = getattr(self, "msdp_room_seq", 0)
+            self.map_run_evt.wait(min(0.05, max(0.0, deadline - time.monotonic())))
+        if kind == "special":
+            raise MapRunDetour(f"special|{start}|{expected}|{cmd}",
+                               f"«{cmd}»: нет подтверждения перехода")
+        return False, f"не подтверждено по MSDP: «{cmd}» {start} → {expected}"
+
+    def map_run_door_line(self, run, text, step, door):
+        s = (text or "").strip()
+        if not s or step.get("kind") != "move":
+            return ("", "")
+        m = DOOR_CLOSED_RE.match(s) or DOOR_SHUT_RE.match(s)
+        if m:
+            name = m.group(1).strip()
+            key = door_key_word(name)
+            d = step.get("dir")
+            dir_full = DIRW.get(d, d) or step.get("cmd")
+            tkey = f"{step.get('from')}|{d}"
+            tries = run.setdefault("door_tries", {})
+            tries[tkey] = int(tries.get(tkey, 0)) + 1
+            if tries[tkey] > MAP_DOOR_RETRIES:
+                return "detour", f"преграда «{name}» ({dir_full}): попытки исчерпаны"
+            door.clear()
+            door.update(name=name, key=key, dir=d, dir_full=dir_full, stage="open")
+            cmd = f"откр {key} {dir_full}"
+            self.map_run_say(f"преграда «{name}» ({dir_full}) — {cmd}")
+            self.send_raw(cmd)
+            return "", ""
+        if door.get("key"):
+            if DOOR_NO_KEY_RE.match(s):
+                return "detour", f"заперто, нет ключа: «{door['name']}» ({door['dir_full']})"
+            if DOOR_CANT_RE.match(s):
+                return "detour", f"не удалось открыть/отпереть «{door['name']}» ({door['dir_full']}): {s[:90]}"
+            if DOOR_ALREADY_RE.match(s):
+                return "resend", ""
+            if DOOR_UNLOCKED_RE.match(s):
+                door["stage"] = "opening"
+                cmd = f"откр {door['key']} {door['dir_full']}"
+                self.map_run_say(f"отперли — {cmd}")
+                self.send_raw(cmd)
+                return "", ""
+            if DOOR_OPENED_RE.match(s):
+                door["stage"] = "opened"
+                return "resend", ""
+            if DOOR_LOCKED_RE.match(s) and "не заперт" not in s.lower():
+                door["stage"] = "unlock"
+                cmd = f"отпер {door['key']} {door['dir_full']}"
+                self.map_run_say(f"заперто — {cmd}")
+                self.send_raw(cmd)
+                return "", ""
+        else:
+            if DOOR_NO_KEY_RE.match(s):
+                return "detour", f"нет ключа: {s[:90]}"
+            if DOOR_CANT_RE.match(s):
+                return "detour", f"преграда: {s[:90]}"
+            if DOOR_ALREADY_RE.match(s):
+                return "resend", ""
+            ml = DOOR_LOCKED_RE.match(s)
+            if ml and "не заперт" not in s.lower():
+                name = ml.group(1).strip()
+                key = door_key_word(name)
+                d = step.get("dir")
+                dir_full = DIRW.get(d, d) or step.get("cmd")
+                tkey = f"{step.get('from')}|{d}"
+                tries = run.setdefault("door_tries", {})
+                tries[tkey] = int(tries.get(tkey, 0)) + 1
+                if tries[tkey] > MAP_DOOR_RETRIES:
+                    return "detour", f"преграда «{name}» ({dir_full}): попытки исчерпаны"
+                door.update(name=name, key=key, dir=d, dir_full=dir_full, stage="unlock")
+                cmd = f"отпер {key} {dir_full}"
+                self.map_run_say(f"заперто — {cmd}")
+                self.send_raw(cmd)
+                return "", ""
+        if MOVE_FAIL_RE.match(s):
+            return "detour", f"шаг не выполнен: {s[:100]}"
+        return "", ""
+
+    def map_run_move(self, run, step):
+        d = step.get("dir")
+        dir_full = DIRW.get(d, d) or step.get("cmd")
+        wk = load_world().get(str(step.get("from"))) or ["", "", {}]
+        if dt_blocked(wk[0], wk[1], d):
+            return False, f"ДТ/запрет: {step.get('from')} ({wk[1]}) {dir_full}"
+        door = {}
+        self.map_run_clear_lines()
+        seq = getattr(self, "msdp_room_seq", 0)
+        self.send_raw(step.get("cmd") or dir_full)
+        deadline = time.monotonic() + MAP_STEP_TIMEOUT
+        resends = 0
+        while time.monotonic() < deadline:
+            if run.get("stop"):
+                return False, run.get("error") or "остановлено"
+            if self.state != "game":
+                return False, "не в игре"
+            for text in self.map_run_take_lines():
+                action, err = self.map_run_door_line(run, text, step, door)
+                if action == "stop":
+                    return False, err
+                if action == "detour":
+                    raise MapRunDetour(f"move|{step.get('from')}|{d}", err)
+                if action == "resend":
+                    resends += 1
+                    if resends > 4:
+                        raise MapRunDetour(
+                            f"move|{step.get('from')}|{d}",
+                            f"преграда не поддалась: {step.get('from')} → {step.get('to')} ({dir_full})")
+                    self.send_raw(step.get("cmd") or dir_full)
+                    deadline = time.monotonic() + MAP_STEP_TIMEOUT
+            if getattr(self, "msdp_room_seq", 0) > seq:
+                ev = str((self.cur or {}).get("vnum") or "")
+                if ev and ev != str(step.get("from")):
+                    if ev == str(step.get("to")):
+                        return True, ""
+                    return False, f"телепорт/сбился: ожидали {step.get('to')}, пришли {ev}"
+                seq = getattr(self, "msdp_room_seq", 0)
+            self.map_run_evt.wait(min(0.05, max(0.0, deadline - time.monotonic())))
+        return False, f"шаг не подтверждён по MSDP: {step.get('from')} → {step.get('to')} ({dir_full})"
 
     def bot_state(self):
         if not hasattr(self, "bot"):
@@ -4999,7 +5967,7 @@ MUD = Mud()
 
 # ======================= HTTP =======================
 WINDOW_SETTINGS_LOCK = threading.Lock()
-WINDOW_SETTINGS_KEYS = {"layout", "nav_labels", "grauto", "hidemap", "chgame", "window"}
+WINDOW_SETTINGS_KEYS = {"layout", "nav_labels", "grauto", "hidemap", "chgame", "window", "setup"}
 
 
 def window_settings_path(name=None):
@@ -5062,7 +6030,8 @@ class H(BaseHTTPRequestHandler):
                 self._json(check_client_update())
             elif u.path == "/api/info":
                 self._json({"installId": INSTALL_ID, "name": NAME, "port": WEB_PORT, "autolook": MUD.autolook, "hidemap": MUD.hide_map, "app": APP_NAME, "version": VERSION, "windows": len(MUD.subs),
-                            "connected": MUD.connected, "accountReady": bool(USER and PW),
+                            "connected": MUD.connected, "state": MUD.state, "accountReady": bool(USER and PW),
+                            "necro": MUD.is_necro(),
                             "paladinName": (MUD.profile.vars.get("ПаладинИмя") if MUD.profile else None)})
             elif u.path == "/api/profiles":
                 self._json({"current": NAME, "list": profiles_list()})
@@ -5076,6 +6045,9 @@ class H(BaseHTTPRequestHandler):
                 self._json(frag_settings(MUD.profile) if MUD.profile else {"profile": NAME or None})
             elif u.path == "/api/kit":
                 self._json(kit_public(MUD.profile) if MUD.profile else {"profile": NAME or None})
+            elif u.path == "/api/necro":
+                self._json(MUD.necro_public() if (MUD.profile and MUD.is_necro())
+                           else {"ok": False, "necro": False, "error": "Этот профиль не некромант."})
             elif u.path == "/api/triggers":
                 if MUD.profile and "on" in q:      # без on — только прочитать (раньше выключало триггеры)
                     MUD.profile.enabled = q.get("on") == "1"
@@ -5123,9 +6095,17 @@ class H(BaseHTTPRequestHandler):
                         if not r["name"].lstrip("﻿").startswith("#")]
                 c.close()
                 self._json(rows)
-            elif u.path == "/api/path":
-                p = find_path(q["a"], q["b"])
-                self._json({"path": p, "words": [DIRW[d] for d in p] if p else None})
+            elif u.path in ("/api/path", "/api/route"):
+                route = plan_route(q.get("a", ""), q.get("b", ""))
+                if route is None:
+                    self._json({"route": None, "path": None, "words": None, "steps": 0})
+                else:
+                    pure = all(s.get("kind") == "move" for s in route)
+                    path = [s.get("dir") for s in route] if pure else [s.get("dir") or s.get("cmd") for s in route]
+                    words = [s.get("cmd") for s in route]
+                    self._json({"route": route, "path": path, "words": words, "steps": len(route)})
+            elif u.path == "/api/run":
+                self._json(MUD.map_run_status())
             else:
                 self._send(404, "нет")
         except Exception as e:
@@ -5208,6 +6188,57 @@ class H(BaseHTTPRequestHandler):
                         self._json(configure_kit(data))
                     else:
                         self._json(preview_kit(data))
+            elif self.path in ("/api/necro", "/api/necro/say"):
+                origins = {f"http://{host}:{WEB_PORT}" for host in ("localhost", "127.0.0.1")}
+                origin = self.headers.get("Origin")
+                if self.headers.get_content_type() != "application/json" or (origin and origin not in origins):
+                    self._send(403, "Только из открытого клиента")
+                elif not MUD.profile or not MUD.is_necro():
+                    self._json({"ok": False, "necro": False, "error": "Этот профиль не некромант."})
+                elif self.path == "/api/necro/say":
+                    if not MUD.connected or MUD.state != "game":
+                        self._json({"ok": False, "error": "Нет подключения к игре."})
+                    else:
+                        MUD.necro_say_info()
+                        self._json({"ok": True})
+                else:
+                    try:
+                        data = json.loads(body or "{}")
+                    except ValueError:
+                        data = {}
+                    rotation = data.get("rotation") if isinstance(data, dict) else None
+                    announce = data.get("announce") if isinstance(data, dict) else None
+                    if (rotation is not None or announce is not None) and not MUD.necro_configure(
+                            rotation=rotation, announce=announce):
+                        self._json({"ok": False, "error": "Неверная ротация или не удалось сохранить."})
+                    else:
+                        self._json(MUD.necro_public())
+            elif self.path == "/api/setup/send":
+                if not MUD.connected or MUD.state != "game":
+                    self._json({"ok": False, "error": "Нет подключения к игре."})
+                else:
+                    lines = [ln for ln in body.split("\n") if ln.strip()]
+                    if len(lines) > 80:
+                        self._json({"ok": False, "error": "Слишком много команд."})
+                    else:
+                        for line in lines:
+                            MUD.emit("echo", line)
+                            MUD.send_raw(line)
+                        self._json({"ok": True, "sent": len(lines)})
+            elif self.path == "/api/setup/columns/request":
+                if not MUD.connected or MUD.state != "game":
+                    self._json({"ok": False, "error": "Нет подключения к игре."})
+                elif MUD.column_catalog is not None and q.get("force") != "1":
+                    self._json({"ok": True, "columns": MUD.column_catalog})
+                else:
+                    MUD.cols_quiet = True
+                    MUD.fl_cols = False
+                    MUD.cols_active = False
+                    MUD.cols_capture = None
+                    MUD.send_raw("столбцы список")
+                    threading.Timer(2.0, MUD.columns_idle_finish).start()
+                    threading.Timer(15.0, MUD.columns_timeout).start()
+                    self._json({"ok": True, "pending": True})
             elif self.path == "/api/account":
                 origins = {f"http://{host}:{WEB_PORT}" for host in ("localhost", "127.0.0.1")}
                 if (self.headers.get_content_type() != "application/json"
@@ -5240,6 +6271,16 @@ class H(BaseHTTPRequestHandler):
                 restart_self()
             elif self.path == "/api/pick":
                 self._json(pick_profile(json.loads(body).get("name", "")))
+            elif self.path in ("/api/run", "/api/stop"):
+                try:
+                    data = json.loads(body) if body.strip() else {}
+                except Exception:
+                    data = {}
+                if self.path == "/api/stop" or data.get("stop"):
+                    self._json(MUD.stop_map_run(data.get("reason") or "остановлен вручную"))
+                else:
+                    dest = data.get("dest") or data.get("to") or data.get("vnum") or q.get("dest", "")
+                    self._json(MUD.start_map_run(dest))
             elif self.path == "/api/flag":
                 d = json.loads(body)
                 c = db()
@@ -6327,6 +7368,7 @@ def pick_profile(name):
     new.autolook = MUD.autolook
     new.profile = prof.Profile(NAME, profile_path(NAME), None)
     new.profile.enabled = MUD.profile.enabled if MUD.profile else TRIGGERS_DEFAULT
+    new.necro_setup()
     MUD = new
     return {"ok": True, "name": NAME}
 
@@ -6369,6 +7411,13 @@ if __name__ == "__main__":
             print(r["error"])
             sys.exit(1)
         MUD.profile.enabled = TRIGGERS_DEFAULT
+    try:
+        import jmcprofile as _public_data
+        _pub = _public_data.ensure_public_data(HERE)
+        if not _pub.get("ok"):
+            print("Публичные данные: " + str(_pub.get("error") or _pub.get("reason")), file=sys.stderr)
+    except Exception as _e:                                # клиент должен запуститься даже при сбое обновления данных
+        print("Публичные данные: " + str(_e), file=sys.stderr)
     print(f"{APP_NAME} {VERSION} ({NAME or 'профиль не выбран'}): http://localhost:{WEB_PORT}")
     threading.Thread(target=load_world, daemon=True).start()
     if "--auto-exit" in sys.argv:

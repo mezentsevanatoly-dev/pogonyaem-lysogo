@@ -85,8 +85,8 @@ def apply_update(install: Path, payload: Path, platform: str | None = None) -> s
         raise ValueError("Распакуйте пакет обновления в папку установленного клиента.")
     manifest = json.loads((payload / "manifest.json").read_text(encoding="utf-8"))
     names = manifest_files(manifest)
-    # server.py и index.html в пакете 1.8 — macOS-совместимые файлы опубликованной 1.7
-    # (одинаковые для Windows и macOS), поэтому их можно безопасно устанавливать на обеих платформах.
+    # server.py и index.html в пакете macOS-совместимы и одинаковы для Windows и macOS;
+    # публичные данные карты доставляются встроенным снимком в jmcprofile.py и применяются при запуске.
     write_names = list(names)
 
     with tempfile.TemporaryDirectory(prefix=".update-", dir=install) as temp_path:
@@ -179,8 +179,10 @@ def build_update_archive(target: Path, source: Path, legacy: bool = False) -> No
     instructions = (
         "Закройте клиент. Распакуйте архив рядом с текущим server.py.\n"
         "Windows: запустите «Применить обновление.cmd» (или runtime\\python.exe -X utf8 обновить.py).\n"
-        "macOS: python3 -X utf8 обновить.py — устанавливаются macOS-совместимые server.py и index.html.\n"
+        "macOS: python3 -X utf8 обновить.py — server.py и index.html совместимы с Windows и macOS.\n"
         "Профили, аккаунты, ФК, гаги, журналы и рабочая база сохраняются.\n"
+        "Пакет не содержит data/фк.txt, поэтому ручная распаковка не затирает ваши правки активного общего списка.\n"
+        "Публичные данные карты и data/фк.txt применяются при первом запуске нового клиента; личные данные не затираются.\n"
         "Активный общий список ФК — data/фк.txt; корневой фк.txt не удаляется и остаётся fallback.\n"
     )
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -195,8 +197,6 @@ def build_update_archive(target: Path, source: Path, legacy: bool = False) -> No
         archive.writestr(UPDATER, (source / UPDATER).read_bytes())
         archive.writestr("ОБНОВЛЕНИЕ.md", instructions.encode())
         archive.writestr("README.md", (source / "README.md").read_bytes())
-        # Для ручной распаковки: корневой data/фк.txt сразу становится активным списком.
-        archive.writestr("data/фк.txt", shared_path.read_bytes())
 
 
 def main():

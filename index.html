@@ -114,6 +114,9 @@ form{display:flex;gap:8px;padding:8px;border-top:1px solid var(--brd)}
 .mini{display:flex;gap:8px;align-items:center}.mini .track{flex:1}
 /* карта зоны */
 .mtop{display:flex;gap:8px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--brd);flex-wrap:wrap}
+#runbar{display:flex;gap:8px;align-items:center;padding:4px 8px;border-bottom:1px solid var(--brd);font-size:12px;background:var(--panel2)}
+#runbar[hidden]{display:none}#runbar span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#runbar button{padding:2px 8px;font-size:12px}
 #mapw{position:relative;flex:1;min-height:180px}#cv{width:100%;height:100%;display:block;touch-action:none}
 #pad{position:absolute;right:8px;top:8px;display:grid;grid-template-columns:repeat(3,30px);gap:3px;opacity:.9}#pad button{padding:3px 0;font-size:14px;line-height:1}
 #tip{position:absolute;left:8px;bottom:8px;background:var(--panel);border:1px solid var(--brd);border-radius:8px;padding:6px 10px;max-width:80%;max-height:65%;overflow:auto;font-size:13px;display:none}
@@ -150,6 +153,46 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1p
 .alias-editor-row button{font-size:12px}
 .alias-editor-actions{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
 #aliasButtonDialog #aliasButtonError{color:var(--bad);min-height:1.4em}
+.wk-top{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px;font-size:13px}
+.wk-row{display:flex;gap:8px;align-items:center;padding:3px 0;border-bottom:1px solid var(--brd);font-size:13px}
+.wk-row label{display:flex;gap:5px;align-items:center;min-width:130px}
+.wk-row select{flex:1;min-width:110px}
+.wk-row .wk-pfx{width:76px;min-width:70px}
+.wk-row .wk-cls{font-size:11px;color:var(--mut);min-width:70px;text-align:right}
+.wk-queue{margin:8px 0;padding:6px 8px;border:1px solid var(--brd);border-radius:6px;background:var(--panel2);font-size:13px;line-height:1.5;word-break:break-word}
+.wk-edit textarea{width:100%;min-height:92px;font:12px Consolas,monospace;margin:6px 0}
+#walkList{overflow:auto}
+#statusDialog,#colsDialog,#necroDialog,#setupDialog{background:var(--panel);color:var(--fg);border:1px solid var(--brd);border-radius:10px;padding:20px 24px;width:min(760px,95vw);max-height:90vh;overflow:auto}
+#setupDialog{width:min(560px,94vw)}
+#statusDialog::backdrop,#colsDialog::backdrop,#necroDialog::backdrop,#setupDialog::backdrop{background:#0f1115cc}
+#statusDialog form,#colsDialog form,#necroDialog form{display:grid;gap:10px;padding:0;border:0}
+#statusDialog h3,#colsDialog h3,#necroDialog h3,#setupDialog h3{margin:0;color:var(--acc)}
+#statusDialog small,#colsDialog small,#necroDialog small,#setupDialog p{color:var(--mut)}
+#statusCurrent{white-space:pre-wrap;word-break:break-all}
+.status-fixed{display:flex;flex-wrap:wrap;gap:6px}
+.status-chip{background:var(--panel2);border:1px solid var(--brd);border-radius:10px;padding:2px 8px;font-size:12px;color:var(--mut)}
+.status-extras{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px 12px;padding:6px 2px}
+.status-extras label,#statusDialog label.chk,#colsDialog label.chk,.cols-row{display:flex;gap:6px;align-items:center;font-size:13px}
+#statusRaw,#colsSearch{width:100%}
+#colsList{max-height:42vh;overflow:auto;border:1px solid var(--brd);border-radius:8px;padding:6px 8px;background:var(--bg);display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 10px;align-content:start}
+.cols-row small{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cols-row.req{color:var(--warn)}
+#colsCount{color:var(--mut)}
+.dlg-msg{min-height:1.2em;margin:0;color:var(--mut)}
+.dlg-msg.bad{color:#ff9b89}
+#statusDialog .row,#colsDialog .row,#necroDialog .row,#setupDialog .row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+#setupDialog .setup-cards{display:grid;gap:10px;margin:14px 0}
+.setup-card{border:1px solid var(--brd);border-radius:8px;padding:10px;background:var(--panel2);display:grid;gap:8px}
+.setup-card b{color:var(--warn)}
+.setup-card button{justify-self:start}
+#optm button[hidden]{display:none!important}
+#necroAvailable{display:flex;flex-wrap:wrap;gap:6px}
+#necroRotation{display:grid;gap:6px}
+.necro-row{display:flex;gap:6px;align-items:center}
+.necro-row .nidx{width:22px;color:var(--mut)}
+.necro-row select{flex:1;min-width:0}
+.necro-row button{padding:2px 6px}
+#necroAdd{justify-self:start}
 </style>
 </head>
 <body>
@@ -235,6 +278,76 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1p
   </div>
  </form>
 </dialog>
+<dialog id="statusDialog" aria-labelledby="statusTitle">
+ <form id="statusForm">
+  <h3 id="statusTitle">Строка статуса</h3>
+  <small>Строка статуса хранится в игре у персонажа. Клиент понимает формат, в котором сначала идут хиты, мана, энергия, опыт и деньги, затем боевая часть, затем «Вых:…&gt;». Эти поля закреплены, а ниже можно добавить нужные значения.</small>
+  <div>Сейчас в игре: <code id="statusCurrent">—</code></div>
+  <div class="status-fixed" title="Эти поля нужны клиенту и всегда остаются в начале строки">
+   <span class="status-chip">🔒 %H хиты</span><span class="status-chip">🔒 %M мана</span><span class="status-chip">🔒 %V энергия</span><span class="status-chip">🔒 %X опыт</span><span class="status-chip">🔒 %C деньги (с буквой C)</span><span class="status-chip">🔒 %E выходы («Вых:…&gt;»)</span>
+  </div>
+  <label class="chk"><input type="checkbox" id="statusBattle" checked> Боевая часть: состояния группы и цели (%W)</label>
+  <label class="chk"><input type="checkbox" id="statusAgro" checked> Двоеточие-индикатор агро (%A)</label>
+  <details open><summary>Дополнительные значения из списка</summary><div id="statusExtras"></div></details>
+  <label>Свой текст шаблона (необязательно) <input id="statusRaw" maxlength="150" placeholder="например: %T Рег:[регенерация]" autocomplete="off"></label>
+  <div id="statusPreview" class="kit-preview"></div>
+  <small>Свои компоненты добавляются после боевой части. Синтаксис: <code>%F текст[аффект]</code> — наличие аффекта, <code>%T текст[аффект]</code> — таймер аффекта, <code>%K текст[умение]</code>, <code>%P текст[заклинание]</code>, <code>%N текст%</code> — призыв. Буквы <code>f/t/k/p/n</code> вместо заглавных — краткая форма.</small>
+  <label>Куда применить <select id="statusMode"><option value="all">Все режимы агро (нет, защ, да)</option><option value="current">Только текущий режим агро</option></select></label>
+  <p id="statusMsg" class="dlg-msg" role="status"></p>
+  <div class="row">
+   <button type="button" id="statusRefresh">Прочитать текущий</button>
+   <button type="button" id="statusReset" title="Сбросить формат текущего режима агро командой «статус сброс»">Сбросить (статус сброс)</button>
+   <button type="button" id="statusClose">Закрыть</button>
+   <button type="button" id="statusApply" class="p">Применить</button>
+  </div>
+ </form>
+</dialog>
+<dialog id="colsDialog" aria-labelledby="colsTitle">
+ <form id="colsForm">
+  <h3 id="colsTitle">Столбцы группы</h3>
+  <small>Список столбцов и настройка хранятся в игре у персонажа. Отмеченные столбцы останутся, лишние текущие будут убраны, недостающие — добавлены. H, М, V, Позиция и Рядом закреплены — они нужны клиенту. В игре можно не больше 15 столбцов.</small>
+  <div>Сейчас в таблице: <span id="colsCurrent">—</span></div>
+  <label>Поиск <input id="colsSearch" placeholder="заголовок или название" autocomplete="off"></label>
+  <div class="row" style="justify-content:space-between;align-items:center"><span id="colsCount">Выбрано 0 из 15</span><button type="button" id="colsRefresh">Обновить по «гр»</button></div>
+  <div id="colsList"></div>
+  <div class="row" style="justify-content:flex-start"><button type="button" id="colsRecommended">Набор для бота</button><button type="button" id="colsReset">Сброс (столбцы сброс)</button></div>
+  <p id="colsMsg" class="dlg-msg" role="status"></p>
+  <div class="row">
+   <button type="button" id="colsClose">Закрыть</button>
+   <button type="button" id="colsApply" class="p">Применить</button>
+  </div>
+ </form>
+</dialog>
+<dialog id="necroDialog" aria-labelledby="necroTitle">
+ <form id="necroForm">
+  <h3 id="necroTitle">Некромант: ротация</h3>
+  <small>Доступные заклинания и порядок ротации для этого профиля. В группе: <code>гг !рот</code> — показать, <code>сказ &lt;имя&gt; !рот 6 1 2 5</code> — задать. Ротация хранится в клиенте.</small>
+  <div><b>Доступные заклинания:</b> <span id="necroAvailable"></span></div>
+  <div class="kit-section">
+   <b>Текущая ротация</b>
+   <div id="necroRotation"></div>
+   <button type="button" id="necroAdd">＋ Добавить заклинание</button>
+  </div>
+  <label class="chk"><input type="checkbox" id="necroAnnounce" checked> Объявлять ротацию в группе при входе в группу</label>
+  <div id="necroPreview" class="kit-preview"></div>
+  <p id="necroMsg" class="dlg-msg" role="status"></p>
+  <div class="row">
+   <button type="button" id="necroSay">Объявить в группу</button>
+   <button type="button" id="necroClose">Закрыть</button>
+   <button type="button" id="necroSave" class="p">Сохранить</button>
+  </div>
+ </form>
+</dialog>
+<dialog id="setupDialog" aria-labelledby="setupTitle">
+ <h3 id="setupTitle">Настройка персонажа</h3>
+ <p>Один раз настроим строку статуса и столбцы группы. Эти параметры хранятся в игре у персонажа; изменить их позже можно в «Опциях».</p>
+ <div class="setup-cards">
+  <div class="setup-card"><b>Строка статуса</b><p>Очистит текущий формат персонажа и соберёт строку, которую понимает клиент: жизнь, мана, энергия, опыт, деньги, боевая часть и выходы.</p><button type="button" id="setupStatusBtn">Настроить строку статуса</button></div>
+  <div class="setup-card"><b>Столбцы группы</b><p>Покажет список столбцов игры и оставит только выбранные. Нужные клиенту столбцы H, М, V, Позиция и Рядом закреплены.</p><button type="button" id="setupColsBtn">Настроить столбцы группы</button></div>
+ </div>
+ <p><small>Столбцы группы удобно настраивать, когда персонаж в группе и видна таблица «гр».</small></p>
+ <div class="row"><button type="button" id="setupDone">Готово</button></div>
+</dialog>
 <div id="npd"><div><h3>Новый профиль</h3>
  <input id="npn" placeholder="имя персонажа" maxlength="32" autocomplete="off">
  <label><input type="radio" name="npm" value="clean" checked> Чистый (без алиасов и триггеров)</label>
@@ -253,7 +366,7 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1p
   <label style="font-size:12px;color:var(--mut)" title="незнакомых мобов (нет в базе) осматривать самому и записывать карточку"><input type="checkbox" id="al"> автоосмотр</label>
   <label style="font-size:12px;color:var(--mut)" title="показать загаганные и схлопнутые строки"><input type="checkbox" id="sg"> скрытое</label>
   <div id="opt" style="margin-left:auto;position:relative"><button id="optb">Опции ▾</button>
-    <div id="optm"><button data-w="w-chat">💬 Сообщения</button><button data-w="w-chk">✅ Проверки</button><button data-w="w-nav">🧭 Движение</button><button data-w="w-mm">Миникарта</button><button data-w="w-room">Комната и моб</button><button data-w="w-map">Карта зоны</button><button data-t="grp">👥 Группа</button><hr><button data-t="mobs">Мобы зоны</button><button data-t="walks">Спидволки</button><button data-t="rn">Заметки к клеткам</button><button data-t="prof">Алиасы и триггеры</button><button id="openFragDialog" type="button">Фраг</button><button id="openKitDialog" type="button">Комплект</button><button id="openAliasButtons" type="button">Кнопки алиасов</button><button data-t="hot">Хоткеи</button><hr><button id="lay">⟲ Окна по умолчанию</button></div></div>
+    <div id="optm"><button data-w="w-chat">💬 Сообщения</button><button data-w="w-chk">✅ Проверки</button><button data-w="w-nav">🧭 Движение</button><button data-w="w-mm">Миникарта</button><button data-w="w-room">Комната и моб</button><button data-w="w-map">Карта зоны</button><button data-w="w-walk">🚶 Ходилка</button><button data-t="grp">👥 Группа</button><hr><button data-t="mobs">Мобы зоны</button><button data-t="walks">Спидволки</button><button data-t="rn">Заметки к клеткам</button><button data-t="prof">Алиасы и триггеры</button><button id="openFragDialog" type="button">Фраг</button><button id="openKitDialog" type="button">Комплект</button><button id="openNecroDialog" type="button" hidden>Некромант</button><button id="openStatusDialog" type="button">Строка статуса</button><button id="openColsDialog" type="button">Столбцы группы</button><button id="openAliasButtons" type="button">Кнопки алиасов</button><button data-t="hot">Хоткеи</button><hr><button id="lay">⟲ Окна по умолчанию</button></div></div>
   <button id="rst" title="Закрыть клиента, открыть заново с этим же профилем и войти в игру">⟳ Перезапуск</button>
   <button id="btn" title="F12">Подключиться</button>
   <button id="accountOpen" type="button" title="Изменить логин и пароль профиля">Данные входа</button>
@@ -273,6 +386,7 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1p
   <section class="win" id="w-room"><div class="wt"><span>Комната и моб</span><span class="wx" data-close="w-room" title="закрыть">✕</span></div><div class="wbody" id="roomp"><table id="rl"><thead><tr><th scope="col">Имя</th><th scope="col">Ур.</th><th scope="col">Класс</th><th scope="col">СИДИТ</th><th scope="col">ХОЛД</th><th scope="col">МОЛЧ</th><th scope="col" title="Оковы тьмы">ОК.ТЬ</th><th scope="col" title="Лаг от молний">ЛАГ</th></tr></thead><tbody></tbody></table><div id="mobcard" hidden></div></div></section>
     <section class="win" id="w-map"><div class="wt"><span>Карта зоны</span><span class="wx" data-close="w-map" title="закрыть">✕</span></div>
       <div class="mtop"><select id="zsel"></select><button id="here" class="p">📍 Где я</button><label><input type="checkbox" id="follow" checked> следить</label><input id="find" placeholder="поиск клетки" size="14"><span style="color:var(--mut);font-size:12px" id="zinfo"></span></div>
+      <div id="runbar" hidden><span id="runtext"></span><button type="button" id="runstop" title="Остановить автобег">Стоп</button></div>
       <div id="mapw"><canvas id="cv"></canvas><div id="tip"></div><div id="pad"><span></span><button data-p="up">▲</button><span></span><button data-p="left">◀</button><button data-p="ctr" title="к персонажу">⌖</button><button data-p="right">▶</button><span></span><button data-p="down">▼</button><span></span><button data-p="zin">+</button><button data-p="zout">−</button><span></span><button data-p="fup" title="этаж выше">⇧</button><span id="flv" style="text-align:center;color:var(--mut);align-self:center;font-size:11px"></span><button data-p="fdn" title="этаж ниже">⇩</button></div></div>
     </section>
     <section class="win" id="w-tabs"><div class="wt"><span id="tabt">Мобы зоны</span><span class="wx" data-close="w-tabs" title="закрыть">✕</span></div>
@@ -282,6 +396,24 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1p
       <div class="wbody" id="grpb" style="padding:6px 8px"></div>
       <div style="display:flex;gap:8px;align-items:center;padding:4px 8px;border-top:1px solid var(--brd);font-size:12px;color:var(--mut)">
         <button id="grpr" style="padding:2px 8px">гр</button><label><input type="checkbox" id="grpa"> обновлять каждый раунд (2,5 с) и на R.I.P.</label></div>
+    </section>
+    <section class="win" id="w-walk"><div class="wt"><span>Ходилка</span><span class="wx" data-close="w-walk" title="закрыть">✕</span></div>
+      <div class="wbody" id="walkb" style="padding:6px 8px">
+        <div class="wk-top">
+          <label>Направление <select id="walkDir"></select></label>
+          <label title="первой командой: гг !приказ все <направление>"><input type="checkbox" id="walkByki"> Бяки</label>
+          <label title="показывать в списке только отмеченных"><input type="checkbox" id="walkOnly"> Только отмеченные</label>
+          <button type="button" id="walkEditBtn">Классы</button>
+        </div>
+        <div id="walkList"></div>
+        <div id="walkEditor" class="wk-edit" hidden>
+          <div style="font-size:11px;color:var(--mut)">Строка: Класс: Имя1, Имя2 | заклинание1, заклинание2</div>
+          <textarea id="walkClassesText" spellcheck="false"></textarea>
+          <div style="display:flex;gap:6px"><button type="button" id="walkClassesSave" class="p">Сохранить</button><button type="button" id="walkClassesReset">По умолчанию</button></div>
+        </div>
+        <div id="walkQueue" class="wk-queue"></div>
+        <button id="walkSend" type="button" class="p">Отправить</button>
+      </div>
     </section>
 </main>
 <div id="alert"></div>
@@ -325,7 +457,7 @@ const MAXL=20000,live=$('live');
 let GRG=[],GRSHOW=0,GAGS=[],cur_ln=null,lastVis=null,lastPlain=null;
 // строка состояния (приглашение) в бою: «14441H 17348M 3620V 69.6%X 58367201C Вых:СВЮЗ>»,
 // «… 58411208C [Тадия:О.Хорошее]-[Съезо:Великолепное] [скат:Великолепное] Вых:СЮ>>» — перед «Вых:» до трёх скобок
-const PR_BODY='\\d+H \\d+M \\d+V \\S+ \\d+C (?:\\[[^\\]]+\\][- ]+)*Вых:\\S*?>+';
+const PR_BODY='\\d+H \\d+M \\d+V \\S+ \\d+C (?:\\[[^\\]]+\\][- ]+)*(?:[^\\r\\n]*?)Вых:\\S*?>+';
 const PROMPT_ONLY=new RegExp('^[ \\t]*'+PR_BODY+'\\s*$');
 const PR_LINE=new RegExp('^[ \\t]*'+PR_BODY);
 function hhmmss(){const d=new Date();return d.toTimeString().slice(0,8)}
@@ -356,14 +488,14 @@ function showLive(){if(atBottom()){live.style.display='none';return}live.style.d
  vis.reverse().forEach(n=>live.appendChild(n.cloneNode(true)));live.scrollTop=live.scrollHeight}
 out.addEventListener('scroll',showLive);
 // Esc — закрыть буфер прокрутки (вниз к последним строкам); клик в любом месте окна — курсор в строку ввода
-addEventListener('keydown',e=>{if(e.key!=='Escape'||$('accountDialog').open||$('aliasButtonDialog').open||$('fragDialog').open||$('kitDialog').open)return;const t=e.target;
+addEventListener('keydown',e=>{if(e.key!=='Escape'||$('accountDialog').open||$('aliasButtonDialog').open||$('fragDialog').open||$('kitDialog').open||$('statusDialog').open||$('colsDialog').open||$('necroDialog').open||$('setupDialog').open)return;const t=e.target;
  if(t!==cmd&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'))return;          // в полях закладок Esc свой
  // первый Esc закрывает буфер прокрутки, второй (буфер уже закрыт) очищает строку ввода
  if(!atBottom()){out.scrollTop=out.scrollHeight;showLive()}
  else if(cmd.type!=='password'){cmd.value='';histReset()}
  cmd.focus()});
 // pointerup в фазе перехвата: срабатывает и после перетаскивания окон (там pointerdown гасит mouseup) и на карте
-addEventListener('pointerup',e=>{const t=e.target;if(!t.closest||t.closest('input,textarea,select,button,label,a,#optm,#tip,#pick,#npd,#accountDialog,#aliasButtonDialog,#fragDialog,#kitDialog,[data-close]'))return;
+addEventListener('pointerup',e=>{const t=e.target;if(!t.closest||t.closest('input,textarea,select,button,label,a,#optm,#tip,#pick,#npd,#accountDialog,#aliasButtonDialog,#fragDialog,#kitDialog,#statusDialog,#colsDialog,#necroDialog,#setupDialog,[data-close]'))return;
  setTimeout(()=>{const s=getSelection();if(!s||String(s).length===0)cmd.focus({preventScroll:true})},0)},true);
 // окно приложения снова стало активным (переключились между двумя окнами) — курсор в строку ввода
 addEventListener('focus',()=>{const a=document.activeElement;if(!a||a===document.body)cmd.focus({preventScroll:true})});
@@ -531,6 +663,7 @@ let fragProfile='',kitProfile='';
 async function openFragDialog(){
  const info=await j('/api/info');
  if(!info.name){note('Сначала выберите профиль.','sys');return}
+ if(info.necro){openNecroDialog();return}
  fragProfile=info.name;
  try{
   const d=await j('/api/frag');
@@ -632,6 +765,368 @@ $('kitForm').onsubmit=async e=>{
  }catch{$('kitError').textContent='Не удалось сохранить настройку.'}
  finally{button.disabled=false}
 };
+// ================= настройка персонажа: строка статуса и столбцы группы =================
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function waitUntil(fn,ms=2000){const end=Date.now()+ms;while(Date.now()<end){const v=fn();if(v)return v;await sleep(40)}return fn()||null}
+function dlgMsg(el,text,bad){if(!el)return;el.textContent=text||'';el.classList.toggle('bad',!!bad)}
+async function gameInfoOrNote(){
+ const info=await j('/api/info');
+ if(!info.name){note('Сначала выберите профиль.','sys');return null}
+ if(!info.connected||info.state!=='game'){note('Сначала подключитесь к игре и войдите в персонажа.','sys');return null}
+ return info;
+}
+async function setupSend(lines){
+ const list=Array.isArray(lines)?lines:[lines];
+ const r=await j('/api/setup/send',{method:'POST',body:list.join('\n')});
+ if(!r.ok)throw new Error(r.error||'Не удалось отправить команду в игру.');
+ return r;
+}
+// ---- строка статуса ----
+const STATUS_OPTIONAL=[
+ ['%h','хиты кратко'],['%Hm','макс. хиты'],['%hm','макс. хиты кратко'],
+ ['%m','мана кратко'],['%Mm','макс. мана'],['%mm','макс. мана кратко'],
+ ['%v','энергия кратко'],['%Vm','макс. энергия'],['%vm','макс. энергия кратко'],
+ ['%pH','пк-хиты'],['%ph','пк-хиты кратко'],['%pHm','макс. пк-хиты'],['%phm','макс. пк-хиты кратко'],
+ ['%pM','пк-мана'],['%pm','пк-мана кратко'],['%pMm','макс. пк-мана'],['%pmm','макс. пк-мана кратко'],
+ ['%pV','пк-энергия'],['%pv','пк-энергия кратко'],['%pVm','макс. пк-энергия'],['%pvm','макс. пк-энергия кратко']];
+const STATUS_SAMPLE={'%H':'24422','%h':'24k','%Hm':'25000','%hm':'25k','%M':'3404','%m':'3k','%Mm':'3500','%mm':'3k','%V':'3348','%v':'3k','%Vm':'3500','%vm':'3k','%X':'42.8%','%C':'12897286','%E':'СВЮЗ>','%W':' [Тадия:О.Хорошее]','%A':':','%pH':'24000','%ph':'24k','%pHm':'25000','%phm':'25k','%pM':'3300','%pm':'3k','%pMm':'3500','%pmm':'3k','%pV':'3200','%pv':'3k','%pVm':'3500','%pvm':'3k'};
+(function buildStatusExtras(){
+ const box=$('statusExtras');if(!box)return;
+ for(const [tok,label] of STATUS_OPTIONAL){
+  const lab=document.createElement('label'),cb=document.createElement('input');
+  cb.type='checkbox';cb.value=tok;cb.className='stExtra';
+  lab.append(cb,document.createTextNode(' '+label+' ('+tok+')'));box.appendChild(lab);
+ }
+})();
+function statusEditorReset(){
+ $('statusBattle').checked=true;$('statusAgro').checked=true;$('statusRaw').value='';
+ document.querySelectorAll('#statusExtras input[type=checkbox]').forEach(cb=>cb.checked=false);
+ updateStatusPreview();
+}
+function statusExtrasTokens(){
+ const out=[];document.querySelectorAll('#statusExtras input[type=checkbox]:checked').forEach(cb=>out.push(cb.value));
+ const raw=$('statusRaw').value.trim();if(raw)out.push(raw);return out;
+}
+function statusTemplate(){
+ let t='%H %M %V %X %CC';if($('statusBattle').checked)t+='%W';
+ const extras=statusExtrasTokens(),tail=[];
+ if(extras.length)tail.push(extras.join(' '));
+ tail.push('Вых'+($('statusAgro').checked?'%A':':')+'%E');
+ return t+' '+tail.join(' ');
+}
+function statusSample(t){return t.replace(/%CC/g,(STATUS_SAMPLE['%C']||'')+'C').replace(/%[A-Za-z]+/g,m=>STATUS_SAMPLE[m]??m)}
+function updateStatusPreview(){
+ if(!$('statusPreview'))return;
+ const t=statusTemplate(),over=t.length>150,badRaw=/Вых\s*:/i.test($('statusRaw').value);
+ $('statusPreview').textContent='Шаблон ('+t.length+'/150):\n'+t+'\n\nПример игровой строки:\n'+statusSample(t);
+ $('statusApply').disabled=over||badRaw;
+ if(over)dlgMsg($('statusMsg'),'Шаблон длиннее 150 символов — игра его не примет.',true);
+ else if(badRaw)dlgMsg($('statusMsg'),'В своём шаблоне нельзя использовать «Вых:» — он уже есть в конце строки.',true);
+ else if($('statusMsg').textContent.startsWith('Шаблон длиннее')||$('statusMsg').textContent.startsWith('В своём шаблоне'))dlgMsg($('statusMsg'),'');
+}
+function parseCurrentStatus(t){
+ if(!t)return null;
+ const m=String(t).trim().match(/^%H\s+%M\s+%V\s+%X\s+%CC(.*)$/);if(!m)return null;
+ const vm=m[1].match(/^(.*?)Вых(.*?)%E\s*$/);if(!vm)return null;
+ const suffix=vm[2];if(suffix!=='%A'&&suffix!==':')return null;
+ const battle=/%W/.test(vm[1]);
+ const tokens=vm[1].replace(/%W/g,' ').trim().split(/\s+/).filter(Boolean);
+ const known=new Set(STATUS_OPTIONAL.map(o=>o[0])),selected=[],raw=[];
+ tokens.forEach(tk=>{if(known.has(tk))selected.push(tk);else raw.push(tk)});
+ return {battle,agro:suffix==='%A',selected:[...new Set(selected)],raw:raw.join(' ')};
+}
+function statusApplyParsed(p){
+ $('statusBattle').checked=!!p.battle;$('statusAgro').checked=!!p.agro;$('statusRaw').value=p.raw||'';
+ const sel=new Set(p.selected);
+ document.querySelectorAll('#statusExtras input[type=checkbox]').forEach(cb=>cb.checked=sel.has(cb.value));
+ updateStatusPreview();
+}
+let statusLoadSeq=0;
+async function loadStatusCurrent(){
+ const seq=++statusLoadSeq,old=STATUS_FORMAT;
+ STATUS_FORMAT=null;$('statusCurrent').textContent='читаю…';dlgMsg($('statusMsg'),'');
+ try{await setupSend('статус')}
+ catch(e){dlgMsg($('statusMsg'),e.message,true);$('statusCurrent').textContent=old||'—';if(seq===statusLoadSeq&&old){const p=parseCurrentStatus(old);if(p)statusApplyParsed(p)}return}
+ const fresh=await waitUntil(()=>STATUS_FORMAT,1500)||STATUS_FORMAT||old||'';
+ if(seq!==statusLoadSeq)return;
+ $('statusCurrent').textContent=fresh||'—';
+ const p=parseCurrentStatus(fresh);
+ if(p){statusApplyParsed(p);dlgMsg($('statusMsg'),'Текущий формат прочитан.');}
+ else{statusEditorReset();dlgMsg($('statusMsg'),fresh?'Текущий формат не распознан — поля заполнены стандартной основой. Применение заменит его.':'Не удалось прочитать текущий формат — поля заполнены стандартной основой.');}
+}
+async function openStatusDialog(){
+ const info=await gameInfoOrNote();if(!info)return;
+ $('statusTitle').textContent='Строка статуса · '+info.name;
+ $('statusMsg').textContent='';statusEditorReset();
+ $('statusDialog').showModal();
+ await loadStatusCurrent();
+}
+$('statusExtras').addEventListener('change',updateStatusPreview);
+$('statusBattle').onchange=updateStatusPreview;$('statusAgro').onchange=updateStatusPreview;$('statusRaw').oninput=updateStatusPreview;
+$('statusRefresh').onclick=()=>loadStatusCurrent();
+$('statusClose').onclick=()=>$('statusDialog').close();
+$('statusReset').onclick=async()=>{
+ if(!confirm('Сбросить строку статуса в игре (статус сброс)?'))return;
+ try{await setupSend('статус сброс');dlgMsg($('statusMsg'),'Отправлено: статус сброс. Читаю новый формат…');await sleep(600);await loadStatusCurrent();}
+ catch(e){dlgMsg($('statusMsg'),e.message,true)}
+};
+$('statusApply').onclick=async()=>{
+ const tpl=statusTemplate();if(tpl.length>150){dlgMsg($('statusMsg'),'Шаблон длиннее 150 символов.',true);return}
+ if(/Вых\s*:/i.test($('statusRaw').value)){dlgMsg($('statusMsg'),'В своём шаблоне нельзя использовать «Вых:».',true);return}
+ const mode=$('statusMode').value;
+ const cmds=mode==='all'?['статус нет '+tpl,'статус защ '+tpl,'статус да '+tpl]:['статус '+tpl];
+ try{await setupSend(cmds);note('Строка статуса отправлена в игру ('+(mode==='all'?'все режимы агро':'текущий режим агро')+').','sys');$('statusDialog').close();}
+ catch(e){dlgMsg($('statusMsg'),e.message,true)}
+};
+// ---- столбцы группы ----
+const COL_REQUIRED=['H','М','V','Позиция','Рядом'];
+const COL_RECOMMENDED=['H','М','V','Позиция','Рядом','Холд','Молч','Прокл','Болезнь','Яд','Укр','Слеп','Забв','Пол','Мст'];
+const COL_FALLBACK={'H':'здоровье','М':'мана','V':'энергия','Позиция':'позиция','Рядом':'рядом'};
+const colKey=h=>{let s=String(h||'').trim();if(s==='M')s='М';return s};
+let colsEntries=[],colsSel=new Set(),colsCurrent=new Set(),colsCurrentHeaders=[],colsCurrentKnown=false;
+function groupHead(){return GROUP&&Array.isArray(GROUP.head)&&GROUP.head.length?GROUP.head:null}
+async function ensureGroupFresh(ms=1600){
+ const seq=GROUP_SEQ;
+ try{await setupSend('гр')}catch(e){return false}
+ return !!(await waitUntil(()=>GROUP_SEQ>seq?GROUP:null,ms));
+}
+async function loadCurrentCols(fresh){
+ let head=groupHead();
+ if(fresh||!head){await ensureGroupFresh();head=groupHead();}
+ colsCurrentHeaders=head?[...head]:[];
+ colsCurrent=new Set(colsCurrentHeaders.map(colKey));
+ colsCurrentKnown=colsCurrentHeaders.length>0;
+ return colsCurrentKnown;
+}
+function buildColsEntries(catalog,currentHeaders){
+ const seen=new Set(),out=[];
+ const add=(header,name)=>{
+  const key=colKey(header);if(!key||seen.has(key))return;
+  seen.add(key);out.push({key,header:String(header),name:String(name||header),required:COL_REQUIRED.includes(key)});
+ };
+ (catalog||[]).forEach(e=>add(e.header,e.name));
+ COL_REQUIRED.forEach(h=>{if(!seen.has(colKey(h)))add(h,COL_FALLBACK[h]||h.toLowerCase())});
+ (currentHeaders||[]).forEach(h=>{
+  const key=colKey(h);if(key&&!seen.has(key)){seen.add(key);out.push({key,header:String(h),name:String(h),required:COL_REQUIRED.includes(key),unknown:true})}
+ });
+ return out;
+}
+function colsInitSelection(){
+ colsSel=new Set();
+ if(colsCurrentKnown)colsCurrent.forEach(k=>{if(colsEntries.some(e=>e.key===k))colsSel.add(k)});
+ else COL_RECOMMENDED.forEach(h=>{const k=colKey(h);if(colsEntries.some(e=>e.key===k))colsSel.add(k)});
+ COL_REQUIRED.forEach(k=>{if(colsEntries.some(e=>e.key===k))colsSel.add(k)});
+ renderColsList();
+}
+function showColsCurrent(){$('colsCurrent').textContent=colsCurrentKnown?colsCurrentHeaders.join(' '):'неизвестно'}
+function updateColsCount(){
+ COL_REQUIRED.forEach(k=>{if(colsEntries.some(e=>e.key===k))colsSel.add(k)});
+ const over=colsSel.size>15;
+ $('colsCount').textContent='Выбрано '+colsSel.size+' из 15';
+ $('colsCount').style.color=over?'#ff9b89':'';
+ $('colsApply').disabled=over;
+ if(over)dlgMsg($('colsMsg'),'Больше 15 столбцов игра не примет. Снимите лишние.',true);
+ else if($('colsMsg').textContent.startsWith('Больше 15'))dlgMsg($('colsMsg'),'');
+}
+function renderColsList(){
+ const box=$('colsList'),q=$('colsSearch').value.trim().toLowerCase();
+ box.innerHTML='';
+ const list=colsEntries.filter(e=>!q||e.header.toLowerCase().includes(q)||e.name.toLowerCase().includes(q)||e.key.toLowerCase().includes(q));
+ if(!list.length)box.innerHTML='<div style="color:var(--mut)">Ничего не найдено.</div>';
+ list.forEach(e=>{
+  const lab=document.createElement('label');lab.className='cols-row'+(e.required?' req':'');
+  const cb=document.createElement('input');cb.type='checkbox';cb.checked=e.required||colsSel.has(e.key);cb.disabled=e.required;
+  cb.onchange=()=>{if(cb.checked)colsSel.add(e.key);else colsSel.delete(e.key);updateColsCount()};
+  const h=document.createElement('span');h.textContent=e.header;
+  const s=document.createElement('small');s.textContent=(e.required?'нужен клиенту · ':'')+(e.unknown?'нет в списке игры':e.name);
+  lab.append(cb,h,s);box.appendChild(lab);
+ });
+ updateColsCount();
+}
+async function fetchColumnCatalog(){
+ if(COLUMN_CATALOG)return COLUMN_CATALOG;
+ COLUMN_CATALOG=null;
+ const r=await j('/api/setup/columns/request',{method:'POST'});
+ if(!r.ok)throw new Error(r.error||'Не удалось получить список столбцов.');
+ if(r.columns){COLUMN_CATALOG=r.columns;return r.columns}
+ const cat=await waitUntil(()=>COLUMN_CATALOG,4000);
+ if(!cat)throw new Error('Игра не прислала список столбцов. Проверьте связь и попробуйте ещё раз.');
+ return cat;
+}
+async function loadColsDialog(){
+ try{
+  const cat=await fetchColumnCatalog();
+  await loadCurrentCols(false);
+  colsEntries=buildColsEntries(cat,colsCurrentHeaders);
+  colsInitSelection();showColsCurrent();$('colsApply').disabled=false;updateColsCount();
+  dlgMsg($('colsMsg'),colsCurrentKnown?'':'Не вижу таблицу группы. Войдите в группу и нажмите «Обновить по гр».',!colsCurrentKnown);
+ }catch(e){
+  colsEntries=[];colsSel=new Set();
+  $('colsList').innerHTML='<div style="color:var(--mut)">Список недоступен.</div>';
+  $('colsCount').textContent='Выбрано 0 из 15';
+  dlgMsg($('colsMsg'),e.message,true);$('colsApply').disabled=true;
+ }
+}
+async function openColsDialog(){
+ const info=await gameInfoOrNote();if(!info)return;
+ $('colsTitle').textContent='Столбцы группы · '+info.name;
+ $('colsSearch').value='';$('colsMsg').textContent='';$('colsCurrent').textContent='—';
+ $('colsCount').textContent='Выбрано 0 из 15';$('colsList').innerHTML='<div style="color:var(--mut)">Загружаю список столбцов…</div>';
+ $('colsApply').disabled=true;$('colsDialog').showModal();
+ await loadColsDialog();
+}
+$('colsSearch').oninput=renderColsList;
+$('colsClose').onclick=()=>$('colsDialog').close();
+$('colsRecommended').onclick=()=>{
+ const missing=[];colsSel=new Set();
+ COL_RECOMMENDED.forEach(h=>{const k=colKey(h);if(colsEntries.some(e=>e.key===k))colsSel.add(k);else missing.push(h)});
+ COL_REQUIRED.forEach(k=>{if(colsEntries.some(e=>e.key===k))colsSel.add(k)});
+ renderColsList();dlgMsg($('colsMsg'),missing.length?'В списке игры нет: '+missing.join(', '):'Выбран набор для бота.',!!missing.length);
+};
+$('colsRefresh').onclick=async()=>{
+ dlgMsg($('colsMsg'),'Запрашиваю таблицу группы…');
+ try{
+  const ok=await loadCurrentCols(true);
+  if(!ok){dlgMsg($('colsMsg'),'Игра не прислала таблицу группы. Войдите в группу и попробуйте ещё раз.',true);return}
+  colsEntries=buildColsEntries(COLUMN_CATALOG,colsCurrentHeaders);
+  colsInitSelection();showColsCurrent();$('colsApply').disabled=false;updateColsCount();
+  dlgMsg($('colsMsg'),'Таблица группы обновлена.');
+ }catch(e){dlgMsg($('colsMsg'),e.message,true)}
+};
+$('colsReset').onclick=async()=>{
+ if(!confirm('Сбросить настройку столбцов группы (столбцы сброс)?'))return;
+ try{
+  await setupSend('столбцы сброс');dlgMsg($('colsMsg'),'Отправлено: столбцы сброс. Обновляю таблицу…');await sleep(600);
+  const ok=await loadCurrentCols(true);
+  if(!ok){dlgMsg($('colsMsg'),'Сброшено, но таблица группы не пришла — проверьте «гр».',true);return}
+  colsEntries=buildColsEntries(COLUMN_CATALOG,colsCurrentHeaders);
+  colsInitSelection();showColsCurrent();$('colsApply').disabled=false;updateColsCount();
+  dlgMsg($('colsMsg'),'Столбцы сброшены к умолчанию игры.');
+ }catch(e){dlgMsg($('colsMsg'),e.message,true)}
+};
+$('colsApply').onclick=async()=>{
+ if(colsSel.size>15){dlgMsg($('colsMsg'),'Больше 15 столбцов игра не примет. Снимите лишние.',true);return}
+ if(!colsCurrentKnown){
+  dlgMsg($('colsMsg'),'Не вижу текущую таблицу группы. Запрашиваю «гр»…');
+  const ok=await loadCurrentCols(true);
+  if(!ok){dlgMsg($('colsMsg'),'Не вижу таблицу группы. Войдите в группу и нажмите «Обновить по гр».',true);return}
+ }
+ const cur=new Set(colsCurrentHeaders.map(colKey)),desired=new Set();
+ colsSel.forEach(k=>{if(colsEntries.some(e=>e.key===k))desired.add(k)});
+ COL_REQUIRED.forEach(k=>{if(colsEntries.some(e=>e.key===k))desired.add(k)});
+ const cmds=[];
+ for(const h of colsCurrentHeaders){
+  const k=colKey(h);if(desired.has(k))continue;
+  const e=colsEntries.find(x=>x.key===k);cmds.push('столбцы убрать '+(e&&e.name?e.name:h));
+ }
+ for(const k of desired){
+  if(cur.has(k))continue;
+  const e=colsEntries.find(x=>x.key===k);if(e)cmds.push('столбцы добавить '+e.name);
+ }
+ if(!cmds.length){dlgMsg($('colsMsg'),'Уже выбрано то же самое — менять нечего.');return}
+ try{await setupSend(cmds.concat('гр'));note('Столбцы группы: отправлено '+cmds.length+' команд, запрошена таблица «гр».','sys');$('colsDialog').close();}
+ catch(e){dlgMsg($('colsMsg'),e.message,true)}
+};
+$('openStatusDialog').onclick=openStatusDialog;
+$('openColsDialog').onclick=openColsDialog;
+$('setupStatusBtn').onclick=openStatusDialog;
+$('setupColsBtn').onclick=openColsDialog;
+// ---- некромант: ротация ----
+let NECRO_STATE=null;
+function necroPreview(){
+ const d=NECRO_STATE;if(!d)return;
+ const avail=d.available||[],rot=d.rotation||[];
+ const cur=rot.map((idx,i)=>(i+1)+'.'+((avail[idx]||{}).name||'?')).join(' ');
+ const av=avail.map((s,i)=>(i+1)+'.'+s.name).join(' ');
+ const lines=['В группу:','текущая ротация:'+(cur?' '+cur:''),'доступные заклинания: '+av,
+  (d.messages&&d.messages.example)||'','','Команды «фраг»:'];
+ const cmds=[];
+ rot.forEach((idx,i)=>{const s=avail[idx];if(!s)return;if(i===0){cmds.push('колд '+s.cmd);cmds.push('пом')}else cmds.push('колд '+s.cmd)});
+ lines.push(cmds.length?cmds.join('\n'):'(ротация пуста)');
+ $('necroPreview').textContent=lines.join('\n');
+}
+function necroRender(){
+ const d=NECRO_STATE;if(!d)return;
+ const avail=d.available||[];
+ const box=$('necroAvailable');box.innerHTML='';
+ avail.forEach((s,i)=>{const sp=document.createElement('span');sp.className='status-chip';sp.textContent=(i+1)+'. '+s.name;box.appendChild(sp)});
+ const rb=$('necroRotation');rb.innerHTML='';
+ if(!d.rotation.length){const em=document.createElement('div');em.style.color='var(--mut)';em.textContent='Ротация пуста — добавьте заклинание.';rb.appendChild(em)}
+ d.rotation.forEach((idx,pos)=>{
+  const row=document.createElement('div');row.className='necro-row';
+  const n=document.createElement('span');n.className='nidx';n.textContent=(pos+1)+'.';
+  const sel=document.createElement('select');
+  avail.forEach((s,i)=>{const o=document.createElement('option');o.value=String(i);o.textContent=(i+1)+'. '+s.name;sel.appendChild(o)});
+  sel.value=String(idx);if(sel.value!==String(idx))sel.selectedIndex=0;
+  sel.onchange=()=>{d.rotation[pos]=Number(sel.value);necroPreview()};
+  const up=document.createElement('button');up.type='button';up.textContent='↑';up.title='Выше';up.disabled=pos===0;
+  up.onclick=()=>{if(pos>0){[d.rotation[pos-1],d.rotation[pos]]=[d.rotation[pos],d.rotation[pos-1]];necroRender()}};
+  const dn=document.createElement('button');dn.type='button';dn.textContent='↓';dn.title='Ниже';dn.disabled=pos===d.rotation.length-1;
+  dn.onclick=()=>{if(pos<d.rotation.length-1){[d.rotation[pos+1],d.rotation[pos]]=[d.rotation[pos],d.rotation[pos+1]];necroRender()}};
+  const rm=document.createElement('button');rm.type='button';rm.textContent='✕';rm.title='Убрать';
+  rm.onclick=()=>{d.rotation.splice(pos,1);necroRender()};
+  row.append(n,sel,up,dn,rm);rb.appendChild(row);
+ });
+ $('necroAdd').disabled=d.rotation.length>=d.max_slots;
+ $('necroAnnounce').checked=!!d.announce;
+ necroPreview();
+}
+async function openNecroDialog(){
+ const info=await j('/api/info');
+ if(!info.name){note('Сначала выберите профиль.','sys');return}
+ if(!info.necro){note('Этот профиль не некромант.','sys');return}
+ try{
+  const d=await j('/api/necro');
+  if(!d.ok){note(d.error||'Не удалось открыть ротацию.','sys');return}
+  NECRO_STATE={...d,rotation:(d.rotation||[]).slice()};
+  $('necroTitle').textContent='Некромант: ротация · '+info.name;
+  $('necroMsg').textContent='';
+  necroRender();
+  $('necroDialog').showModal();
+ }catch{note('Не удалось открыть ротацию некроманта.','sys')}
+}
+async function necroPost(say){
+ if(!NECRO_STATE)return false;
+ if(!NECRO_STATE.rotation.length){dlgMsg($('necroMsg'),'Добавьте хотя бы одно заклинание.',true);return false}
+ try{
+  const r=await j('/api/necro',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({rotation:NECRO_STATE.rotation,announce:$('necroAnnounce').checked})});
+  if(!r.ok){dlgMsg($('necroMsg'),r.error||'Не удалось сохранить.',true);return false}
+  NECRO_STATE={...r,rotation:(r.rotation||[]).slice()};
+  if(say){
+   const s=await j('/api/necro/say',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+   if(!s.ok){dlgMsg($('necroMsg'),s.error||'Не удалось объявить в группу.',true);return false}
+   dlgMsg($('necroMsg'),'Ротация сохранена и объявлена в группе.');
+  }else dlgMsg($('necroMsg'),'Ротация сохранена.');
+  necroRender();
+  return true;
+ }catch(e){dlgMsg($('necroMsg'),'Не удалось сохранить ротацию.',true);return false}
+}
+$('openNecroDialog').onclick=openNecroDialog;
+$('necroClose').onclick=()=>$('necroDialog').close();
+$('necroAnnounce').onchange=()=>{if(NECRO_STATE)NECRO_STATE.announce=$('necroAnnounce').checked};
+$('necroAdd').onclick=()=>{if(!NECRO_STATE||NECRO_STATE.rotation.length>=NECRO_STATE.max_slots)return;NECRO_STATE.rotation.push(0);necroRender()};
+$('necroSave').onclick=async()=>{if(await necroPost(false)){note('Ротация некроманта сохранена.','sys');$('necroDialog').close()}};
+$('necroSay').onclick=()=>necroPost(true);
+// ---- первый запуск: один раз показать настройку персонажа ----
+let setupShown=false,setupBusy=false;
+async function maybeShowSetup(){
+ if(setupShown||setupBusy||!windowSettings?.profile)return;
+ if(windowSettings.values?.setup==='1')return;
+ setupBusy=true;
+ try{
+  const info=await j('/api/info');
+  if(info.state==='game'&&info.connected){setupShown=true;$('setupDialog').showModal();}
+ }catch(e){}
+ finally{setupBusy=false}
+}
+$('setupDone').onclick=()=>$('setupDialog').close();
+$('setupDialog').addEventListener('close',()=>{
+ if(windowSettings?.values)windowSettings.values.setup='1';
+ saveWindowSetting('setup','1');
+});
+setInterval(maybeShowSetup,1500);
+maybeShowSetup();
 function put(c){cmd.value=c;cmd.focus()}
 function checkMsg(d){const a=$('alert');let n=60;clearInterval(a._c);clearTimeout(a._t);const f=()=>{a.textContent='ПРОВЕРКА ПРИСУТСТВИЯ! Ответь: молиться я здесь — '+n+' с  ['+d.join(' / ').slice(0,160)+']';a.style.display='block';};f();a.onclick=()=>{clearInterval(a._c);a.style.display='none'};a._c=setInterval(()=>{if(--n<=0){clearInterval(a._c);a.style.display='none'}else f()},1000)}
 function alertMsg(t){const a=$('alert');a.textContent=t;a.style.display='block';clearTimeout(a._t);a._t=setTimeout(()=>a.style.display='none',8000)}
@@ -852,11 +1347,14 @@ function pos(c){if(observedRoom&&observedRoom!==c.vnum){observedRoom=null;observ
  if($('follow').checked&&(!Z||Z.zone!==c.area))loadZone(c.area).then(()=>{const r=roomOf(c.vnum);if(r){setLevel(r[4]);focusRoom(r);draw()}});else{const r=roomOf(c.vnum);if(r&&$('follow').checked)keepIn(r);draw()}}
 function keepIn(r){const cv=$('cv'),px=ox+r[2]*sc,py=oy+r[3]*sc,m=40;if(px<m||py<m||px>cv.clientWidth-m||py>cv.clientHeight-m)focusRoom(r)}
 async function zones(){const zs=await j('/api/zones');$('zsel').innerHTML='';zs.sort((a,b)=>String(a.zone).localeCompare(String(b.zone))).forEach(z=>{const o=document.createElement('option');o.value=z.zone;o.textContent=(z.mobs?'● ':'')+z.zone+' ('+z.rooms+')';$('zsel').appendChild(o)})}
-// клетки с выходом в другую зону (есть в Z.links): клик по такой клетке открывает карту этой зоны
-function zlinks(v){return [...new Set((Z.links||[]).filter(l=>l[0]===v&&l[2]&&l[2]!=='?').map(l=>l[2]))]}
+// клетки с выходом в другую зону (Z.links: клетка, направление, зона, клетка назначения, название)
+function zlinkEntries(v){return (Z.links||[]).filter(l=>l[0]===v&&l[2]&&l[2]!=='?').map(l=>({dir:l[1],zone:l[2],dest:l[3]?String(l[3]):null,name:l[4]||''}))}
+function zlinks(v){return [...new Set(zlinkEntries(v).map(l=>l.zone))]}
+async function openZoneNeighbor(zone,dest){if(!zone)return;TIPPIN=false;sel=null;$('tip').style.display='none';$('follow').checked=false;await loadZone(zone);
+ const r=dest&&roomOf(String(dest));if(r){setLevel(r[4]);sel=r[0];focusRoom(r);draw();await pick(r);return}draw()}
 async function loadZone(n){Z=await j('/api/zone?name='+encodeURIComponent(n));HID=new Set(Z.hidden||[]);NOTES=Z.notes||{};
  if(![...$('zsel').options].some(o=>o.value===n)){const o=document.createElement('option');o.value=n;o.textContent=n;$('zsel').appendChild(o)}$('zsel').value=n;
- $('zinfo').textContent=Z.rooms.length+' клеток'+(Z.layout==='mapper'?' · по Mapper '+Z.matched:'')+(Z.dt.length?' · ДТ/запрет: '+Z.dt.length:'');fit();{const r=cur&&roomOf(cur.vnum);setLevel(r?r[4]:0)}draw();loadMobs();if(tab==='rn')render()}
+ $('zinfo').textContent=Z.rooms.length+' клеток'+(Z.layout==='mapper'?' · по Mapper '+Z.matched:Z.layout==='map'?' · по карте '+Z.matched:'')+(Z.dt.length?' · ДТ/запрет: '+Z.dt.length:'');fit();{const r=cur&&roomOf(cur.vnum);setLevel(r?r[4]:0)}draw();loadMobs();if(tab==='rn')render()}
 $('zsel').onchange=e=>{$('follow').checked=false;loadZone(e.target.value)};
 function fit(){if(!Z||!Z.rooms.length)return;const cv=$('cv'),W=cv.clientWidth,H=cv.clientHeight;let a=1e9,b=-1e9,c=1e9,d=-1e9;Z.rooms.forEach(r=>{a=Math.min(a,r[2]);b=Math.max(b,r[2]);c=Math.min(c,r[3]);d=Math.max(d,r[3])});
  sc=Math.max(10,Math.min(40,Math.min((W-60)/(b-a+1),(H-60)/(d-c+1))));ox=30-a*sc+(W-60-(b-a+1)*sc)/2;oy=30-c*sc+(H-60-(d-c+1)*sc)/2}
@@ -885,11 +1383,11 @@ const cv=$('cv');let dr=null,moved=false;
 cv.onwheel=e=>{e.preventDefault();const k=e.deltaY<0?1.15:.87,r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;ox=mx-(mx-ox)*k;oy=my-(my-oy)*k;sc*=k;draw()};
 cv.onpointerdown=e=>{dr=[e.clientX,e.clientY,ox,oy];moved=false};
 addEventListener('pointerup',async e=>{if(dr&&!moved&&!hit&&e.target===cv){TIPPIN=false;$('tip').style.display='none'}
- if(dr&&!moved&&hit){if(e.altKey){const on=!HID.has(hit[0]);on?HID.add(hit[0]):HID.delete(hit[0]);fetch('/api/flag',{method:'POST',body:JSON.stringify({vnum:hit[0],flag:'hidden',on})})}else if(e.ctrlKey||e.metaKey){toggleSel(hit)}else{const zl=e.shiftKey?[]:zlinks(hit[0]);if(zl.length===1){$('follow').checked=false;await loadZone(zl[0])}else await pick(hit,true)}}dr=null});
+ if(dr&&!moved&&hit){if(e.altKey){const on=!HID.has(hit[0]);on?HID.add(hit[0]):HID.delete(hit[0]);fetch('/api/flag',{method:'POST',body:JSON.stringify({vnum:hit[0],flag:'hidden',on})})}else if(e.ctrlKey||e.metaKey){toggleSel(hit)}else{const zl=e.shiftKey?[]:zlinkEntries(hit[0]);if(zl.length===1)await openZoneNeighbor(zl[0].zone,zl[0].dest);else await pick(hit)}}dr=null});
 cv.onpointermove=e=>{if(dr){if(Math.abs(e.clientX-dr[0])+Math.abs(e.clientY-dr[1])>4)moved=true;if(moved){ox=dr[2]+e.clientX-dr[0];oy=dr[3]+e.clientY-dr[1];draw()}return}
  if(!Z)return;const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;let b=null,bd=(sc*.5)**2;Z.rooms.forEach(v=>{if(v[4]!==AL)return;const d=(ox+v[2]*sc-mx)**2+(oy+v[3]*sc-my)**2;if(d<bd){bd=d;b=v}});hit=b;
  const t=$('tip');if(TIPPIN)return;if(b){const mm=MAPMOBS[b[0]];const dt=(Z.dt||[]).filter(q=>q[0]===b[0]).map(q=>DW[q[1]]);t.style.display='block';
-  t.textContent=b[1]+' · '+b[0]+(dt.length?' · ✖ ДТ/запрет: '+dt.join(', '):'')+(zlinks(b[0]).length?' · → зона: '+zlinks(b[0]).join(', ')+' (клик — открыть, Shift+клик — выбрать клетку)':'')+((NOTES[b[0]]||[])[0]?' · ✎ '+NOTES[b[0]][0].text.slice(0,80):'')+(mm?' · мобов: '+(mm[0]?mm[0]+' обычн.':'')+(mm[2]?' '+mm[2]+' агрессивн.':'')+(mm[1]?' '+mm[1]+' высокого ур.':''):'')}else t.style.display='none'};
+  const zl=zlinkEntries(b[0]);t.textContent=b[1]+' · '+b[0]+(dt.length?' · ✖ ДТ/запрет: '+dt.join(', '):'')+(zl.length?' · → '+zl.map(q=>(DW[q.dir]||q.dir)+' → '+q.zone+(q.name?' ('+q.name+')':'')).join(', ')+' (клик — открыть, Shift+клик — выбрать клетку)':'')+((NOTES[b[0]]||[])[0]?' · ✎ '+NOTES[b[0]][0].text.slice(0,80):'')+(mm?' · мобов: '+(mm[0]?mm[0]+' обычн.':'')+(mm[2]?' '+mm[2]+' агрессивн.':'')+(mm[1]?' '+mm[1]+' высокого ур.':''):'')}else t.style.display='none'};
 function postNote(b){return j('/api/room_note',{method:'POST',body:JSON.stringify(b)})}
 function afterNote(m){NOTES=m;if(tab==='rn')render();draw()}
 function noteLine(n,v,box,again){const d=document.createElement('div');d.className='nt';const m=document.createElement('span');m.textContent='✎ '+n.text;const sm=document.createElement('small');sm.textContent=' '+n.ts+(n.grp&&n.n>1?' · группа '+n.n:'');d.append(m,sm);
@@ -903,11 +1401,22 @@ function showSelUI(){const t=$('tip');if(!SELS.size){TIPPIN=false;t.style.displa
  const h=document.createElement('b');h.textContent='Выбрано клеток: '+SELS.size+' ';t.appendChild(h);const cl=document.createElement('span');cl.className='x';cl.textContent='✕';cl.onclick=()=>{SELS.clear();showSelUI();draw()};t.appendChild(cl);
  const inp=document.createElement('input');inp.placeholder='общая заметка к этим клеткам (Enter)';inp.style.cssText='display:block;width:100%;margin-top:6px';
  inp.onkeydown=async e=>{e.stopPropagation();if(e.key==='Enter'&&inp.value.trim()){afterNote(await postNote({vnums:[...SELS],text:inp.value.trim()}));SELS.clear();showSelUI()}if(e.key==='Escape'){SELS.clear();showSelUI();draw()}};t.appendChild(inp);inp.focus()}
+let RUNST=null;
+function drawRun(st){RUNST=st||null;const bar=$('runbar'),txt=$('runtext'),btn=$('runstop');if(!bar)return;
+ if(!st||st.state==='idle'){bar.hidden=true;if(txt)txt.textContent='';if(btn)btn.disabled=true;return}
+ bar.hidden=false;const i=Number(st.i||0),total=Number(st.total||(st.route?st.route.length:0));let text='';
+ if(st.state==='running'){text='Автобег: шаг '+i+' из '+total+(st.dest?' → '+st.dest:'');if(btn)btn.disabled=false}
+ else if(st.state==='done'){text='Автобег: на месте'+(st.dest?' ('+st.dest+')':'')+' — '+(total||i)+' шагов';if(btn)btn.disabled=true}
+ else if(st.state==='stopped'||st.state==='error'){text='Автобег остановлен: '+(st.error||'причина неизвестна');if(btn)btn.disabled=true}
+ else{text='Автобег: '+st.state;if(btn)btn.disabled=true}
+ if(txt)txt.textContent=text}
+if($('runstop'))$('runstop').onclick=async()=>{const btn=$('runstop');if(btn)btn.disabled=true;try{const r=await j('/api/stop',{method:'POST',body:JSON.stringify({reason:'остановлен кнопкой'})});if(r&&r.error===undefined)drawRun({state:'stopped',error:'остановлен кнопкой',i:RUNST?.i||0,total:RUNST?.total||0,dest:RUNST?.dest})}catch(e){alertMsg('Не удалось остановить автобег: '+e)}};
 async function pick(r,go){sel=r[0];pathv=null;TIPPIN=true;const t=$('tip');t.style.display='block';t.innerHTML='';
  const cl=document.createElement('span');cl.className='x';cl.textContent=' ✕';cl.style.cssText='float:right';cl.onclick=()=>{TIPPIN=false;sel=null;t.style.display='none';draw()};t.appendChild(cl);
  const lab=document.createElement('b');lab.textContent=r[1]+' · '+r[0]+' ';t.appendChild(lab);
- if(cur&&cur.vnum!==r[0]){const p=await j('/api/path?a='+cur.vnum+'&b='+r[0]);if(p.path){const b=document.createElement('button');b.className='p';b.textContent='Идти ('+p.path.length+' шагов)';b.onclick=()=>{send(p.words.join('\n'));TIPPIN=false;t.style.display='none'};t.appendChild(b);
-   if(go){send(p.words.join('\n'));b.textContent='Иду… ('+p.path.length+' шагов), ещё раз?'}}else{const s=document.createElement('span');s.style.color='var(--mut)';s.textContent='пути в базе нет';t.appendChild(s)}}
+ if(cur&&cur.vnum!==r[0]){const p=await j('/api/path?a='+encodeURIComponent(cur.vnum)+'&b='+encodeURIComponent(r[0]));if(p&&p.route&&p.route.length){const b=document.createElement('button');b.className='p';b.textContent='Идти ('+p.route.length+' шагов)';if(p.words&&p.words.length)b.title=p.words.join(' · ');b.onclick=async()=>{TIPPIN=false;t.style.display='none';try{const res=await j('/api/run',{method:'POST',body:JSON.stringify({dest:r[0]})});if(res&&!res.ok&&res.error){alertMsg(res.error);drawRun({state:'stopped',error:res.error,i:0,total:p.route.length,dest:r[0]})}else drawRun({state:(res&&res.state)||'running',i:Number(res?.i||0),total:Number(res?.steps??p.route.length),dest:r[0]})}catch(e){alertMsg('Не удалось запустить автобег: '+e)}};t.appendChild(b)}else{const s=document.createElement('span');s.style.color='var(--mut)';s.textContent='пути в базе нет';t.appendChild(s)}}
+ const zl=zlinkEntries(r[0]);if(zl.length){const row=document.createElement('div');row.style.cssText='margin-top:6px;display:flex;flex-wrap:wrap;gap:4px;align-items:center';const cap=document.createElement('span');cap.style.cssText='font-size:12px;color:var(--mut)';cap.textContent='Перейти в зону:';row.appendChild(cap);
+  zl.forEach(q=>{const b=document.createElement('button');b.className='zlink';b.style.fontSize='12px';b.title='направление: '+(DW[q.dir]||q.dir)+(q.name?' · клетка: '+q.name:'')+(q.dest?' · '+q.dest:'');b.textContent='→ '+(DW[q.dir]||q.dir)+' · '+q.zone+(q.name?' ('+q.name+')':'');b.onclick=()=>openZoneNeighbor(q.zone,q.dest);row.appendChild(b)});t.appendChild(row)}
  noteUI(r,t);draw()}
 document.querySelectorAll('#pad [data-p]').forEach(b=>b.onclick=()=>{const k=b.dataset.p,W=$('cv').clientWidth,H=$('cv').clientHeight,st=Math.min(W,H)*.2;
  if(k==='up')oy+=st;else if(k==='down')oy-=st;else if(k==='left')ox+=st;else if(k==='right')ox-=st;
@@ -927,11 +1436,11 @@ addEventListener('click',()=>$('optm').classList.remove('on'));
 document.querySelectorAll('#optm [data-t]').forEach(b=>b.onclick=()=>{const t=b.dataset.t;
  if(t==='grp'){showWin('w-grp');return}
  tab=t;$('tabt').textContent=TABN[t];showWin('w-tabs');render()});
-function showWin(id){const e=$(id);e.classList.remove('hid');e.style.zIndex=++ZW;tile();saveLayout();if(id==='w-grp')drawGroup()}
+function showWin(id){const e=$(id);e.classList.remove('hid');e.style.zIndex=++ZW;tile();saveLayout();if(id==='w-grp')drawGroup();if(id==='w-walk')drawWalk()}
 document.querySelectorAll('[data-close]').forEach(x=>{x.onpointerdown=ev=>ev.stopPropagation();x.onclick=()=>{$(x.dataset.close).classList.add('hid');tile();saveLayout()}});
 
 // ================= группа =================
-let GROUP=null,OTHER={};
+let GROUP=null,OTHER={},GROUP_SEQ=0,COLUMN_CATALOG=null,STATUS_FORMAT=null;
 const GCOL={H:'var(--bad)','М':'var(--acc)',M:'var(--acc)',V:'var(--ok)'};
 function drawGroup(){const b=$('grpb');b.innerHTML='';if(!GROUP||!GROUP.members.length){b.innerHTML='<div style="color:var(--mut)">Нет данных — нажмите «гр».</div>';return}
  $('grpt').textContent=' · '+GROUP.t;
@@ -954,6 +1463,56 @@ GRG.push(/^\s+Имя\s+H\s+М\s+V\s/,/^\s+Имя\s+(H\s+)?Позиция\s+Ря�
 // точные хп своих персонажей из соседних окон клиента
 setInterval(async()=>{for(const p of [8765,8766,8767,8768,8769,8770]){if(String(p)===location.port)continue;try{const s=await (await fetch('http://localhost:'+p+'/api/state')).json();if(s.name&&s.st)OTHER[s.name]=s.st}catch(e){}}
  OTHER[document.title.split(' — ')[0]]=LAST_ST;if(GROUP)drawGroup()},5000);
+// ================= ходилка =================
+const WALK_CLASSES_DEFAULT=[
+ {name:'Некроманты',spells:['доми','оковы.безм','оковы.тьмы','мас.вред'],members:['Карис','Барг','Крайс']},
+ {name:'Маги',spells:['слово.равновесия','фраг'],members:['Съезо','Элронг']},
+ {name:'ДК',spells:['тем.рит','мас.слеп','мас.вред'],members:['Цвахер','Мряка','Кевлин']}];
+const WALK_PREFIX_DEFAULT={'цвахер':'цва','тэйрос':'тэй','крайс':'крайс','карис':'кар','съезо':'маг','элронг':'баха','мряка':'мряка'};
+const WALK_DIRS=[['Север','с'],['Восток','в'],['Юг','ю'],['Запад','з'],['Вверх','вв'],['Вниз','вн']];
+let WALK={order:[],casts:{},prefixes:{},byki:false,only:false,dir:'Восток',classes:null};
+try{const saved=JSON.parse(localStorage.getItem('walk_classes_v1'));if(Array.isArray(saved)&&saved.length)WALK.classes=saved}catch(e){}
+try{const saved=JSON.parse(localStorage.getItem('walk_prefixes_v1'));if(saved&&typeof saved==='object'&&!Array.isArray(saved))WALK.prefixes=saved}catch(e){}
+try{WALK.only=localStorage.getItem('walk_only_v1')==='1'}catch(e){}
+const walkClasses=()=>WALK.classes||WALK_CLASSES_DEFAULT;
+const walkNorm=m=>(m.name||m.real||'').replace(/^\d+\s+/,'').replace(/\*/g,'').trim();
+function walkMembers(){return GROUP&&GROUP.members?[...new Set(GROUP.members.map(walkNorm).filter(Boolean))]:[]}
+function walkClassOf(name){const n=name.toLowerCase();return walkClasses().find(c=>c.members.some(m=>m.toLowerCase()===n))||null}
+function walkAliasPrefixes(){const out={};try{if(PROF&&Array.isArray(PROF.aliases)){for(const a of PROF.aliases){const m=String(a.body||'').trim().match(/^ск\s+(\S+)\s+!%0$/i);if(m)out[m[1].toLowerCase()]=String(a.name||'').trim()}}}catch(e){}return out}
+function walkPrefix(name){const key=name.toLowerCase();const custom=String(WALK.prefixes[key]||'').trim();if(custom)return custom;if(WALK_PREFIX_DEFAULT[key])return WALK_PREFIX_DEFAULT[key];const aliases=walkAliasPrefixes();if(aliases[key])return aliases[key];return key}
+function setWalkPrefix(name,value){const key=name.toLowerCase(),v=String(value||'').trim();if(v)WALK.prefixes[key]=v;else delete WALK.prefixes[key];try{if(Object.keys(WALK.prefixes).length)localStorage.setItem('walk_prefixes_v1',JSON.stringify(WALK.prefixes));else localStorage.removeItem('walk_prefixes_v1')}catch(e){}drawWalkQueue()}
+function walkDirCmd(){const d=WALK_DIRS.find(x=>x[0]===WALK.dir);return d?d[1]:'в'}
+function walkValidCast(name){const cls=walkClassOf(name);const c=WALK.casts[name]||'';return cls&&cls.spells.includes(c)?c:''}
+function walkPruneCasts(){for(const k of Object.keys(WALK.casts)){if(!walkValidCast(k))delete WALK.casts[k]}}
+function walkSteps(){const steps=[];if(WALK.byki)steps.push({kind:'byki',label:'Бяки'});for(const name of WALK.order){if(!walkMembers().includes(name))continue;steps.push({kind:'char',name,cast:walkValidCast(name)})}return steps}
+function walkChain(){const d=walkDirCmd(),parts=[];if(WALK.byki)parts.push('гг !приказ все '+d);for(const name of WALK.order){if(!walkMembers().includes(name))continue;const p=walkPrefix(name),cast=walkValidCast(name);parts.push(p+' '+d);if(cast)parts.push(p+' к '+cast)}return parts.join('; ')}
+function walkClassesText(){return walkClasses().map(c=>c.name+': '+c.members.join(', ')+' | '+c.spells.join(', ')).join('\n')}
+function parseWalkClasses(text){const out=[];for(const raw of text.split(/\r?\n/)){const line=raw.trim();if(!line)continue;const m=line.match(/^(.+?):\s*(.*?)\s*\|\s*(.*)$/);if(!m)return null;const members=m[2].split(',').map(x=>x.trim()).filter(Boolean),spells=m[3].split(',').map(x=>x.trim()).filter(Boolean);if(!m[1].trim()||!members.length||!spells.length)return null;out.push({name:m[1].trim(),members,spells})}return out.length?out:null}
+function drawWalkQueue(){const box=$('walkQueue');if(!box)return;const steps=walkSteps(),nums='①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';let n=0;const view=steps.map(s=>{const i=++n;return (nums[i-1]||('('+i+')'))+' '+(s.kind==='byki'?s.label:s.name+(s.cast?' · '+s.cast:''))});box.textContent=WALK.dir+' → '+(view.length?view.join(' → '):'пусто')}
+function drawWalk(){const list=$('walkList');if(!list)return;const names=walkMembers();WALK.order=WALK.order.filter(n=>names.includes(n));const only=$('walkOnly');if(only)only.checked=!!WALK.only;list.innerHTML='';
+ if(!names.length){const d=document.createElement('div');d.style.cssText='color:var(--mut)';d.textContent='Нет данных — нажмите «гр».';list.appendChild(d);drawWalkQueue();return}
+ const shown=WALK.only?names.filter(n=>WALK.order.includes(n)):names;
+ if(!shown.length){const d=document.createElement('div');d.style.cssText='color:var(--mut)';d.textContent='Нет отмеченных.';list.appendChild(d)}
+ shown.forEach(name=>{const row=document.createElement('div');row.className='wk-row';const lab=document.createElement('label');const cb=document.createElement('input');cb.type='checkbox';cb.checked=WALK.order.includes(name);cb.onchange=()=>{WALK.order=WALK.order.filter(x=>x!==name);if(cb.checked)WALK.order.push(name);drawWalk()};const sp=document.createElement('span');sp.textContent=name;lab.append(cb,sp);row.appendChild(lab);
+  const pfx=document.createElement('input');pfx.type='text';pfx.className='wk-pfx';pfx.value=walkPrefix(name);pfx.title='Командный префикс персонажа';pfx.onchange=()=>{setWalkPrefix(name,pfx.value);drawWalk()};row.appendChild(pfx);
+  const sel=document.createElement('select');const none=document.createElement('option');none.value='';none.textContent='Без каста';sel.appendChild(none);const cls=walkClassOf(name);if(cls)cls.spells.forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;sel.appendChild(o)});sel.value=walkValidCast(name);sel.onchange=()=>{if(sel.value)WALK.casts[name]=sel.value;else delete WALK.casts[name];drawWalkQueue()};row.appendChild(sel);
+  const cs=document.createElement('span');cs.className='wk-cls';cs.textContent=cls?cls.name:'без класса';row.appendChild(cs);list.appendChild(row)});
+ const dir=$('walkDir');if(dir&&!dir.options.length){WALK_DIRS.forEach(([label])=>{const o=document.createElement('option');o.value=label;o.textContent=label;dir.appendChild(o)});dir.value=WALK.dir}
+ drawWalkQueue()}
+function setWalkDir(v){if(WALK_DIRS.some(x=>x[0]===v)){WALK.dir=v;const d=$('walkDir');if(d)d.value=v;drawWalkQueue()}}
+function setWalkByki(on){WALK.byki=!!on;const b=$('walkByki');if(b)b.checked=!!on;drawWalkQueue()}
+function setWalkOnly(on){WALK.only=!!on;const b=$('walkOnly');if(b)b.checked=!!on;try{localStorage.setItem('walk_only_v1',WALK.only?'1':'0')}catch(e){}drawWalk()}
+function sendWalk(){const chain=walkChain();if(!chain)return;sendCmds(chain)}
+function initWalk(){const dir=$('walkDir');if(dir){WALK_DIRS.forEach(([label])=>{const o=document.createElement('option');o.value=label;o.textContent=label;dir.appendChild(o)});dir.value=WALK.dir;dir.onchange=()=>setWalkDir(dir.value)}
+ const byki=$('walkByki');if(byki)byki.onchange=()=>setWalkByki(byki.checked);
+ const only=$('walkOnly');if(only){only.checked=!!WALK.only;only.onchange=()=>setWalkOnly(only.checked)}
+ const sed=$('walkSend');if(sed)sed.onclick=sendWalk;
+ const eb=$('walkEditBtn'),ed=$('walkEditor'),ta=$('walkClassesText');if(eb)eb.onclick=()=>{ed.hidden=!ed.hidden;if(!ed.hidden)ta.value=walkClassesText()};
+ if($('walkClassesSave'))$('walkClassesSave').onclick=()=>{const parsed=parseWalkClasses(ta.value);if(!parsed){alert('Неверный формат. Строка: Класс: Имя1, Имя2 | заклинание1, заклинание2');return}WALK.classes=parsed;try{localStorage.setItem('walk_classes_v1',JSON.stringify(parsed))}catch(e){}walkPruneCasts();drawWalk()};
+ if($('walkClassesReset'))$('walkClassesReset').onclick=()=>{WALK.classes=null;try{localStorage.removeItem('walk_classes_v1')}catch(e){}walkPruneCasts();ta.value=walkClassesText();drawWalk()};
+ drawWalk()}
+initWalk();
+window.walkDebug={get state(){return WALK},get classes(){return walkClasses()},get group(){return GROUP},setGroup(g){GROUP=g;drawWalk()},setSelected(names){WALK.order=[...names];drawWalk()},setCast(name,v){if(v)WALK.casts[name]=v;else delete WALK.casts[name];drawWalk()},setPrefix(name,v){setWalkPrefix(name,v);drawWalk()},setOnly(on){setWalkOnly(on)},prefix:walkPrefix,validCast:walkValidCast,prune:walkPruneCasts,chain:walkChain,dirs:WALK_DIRS};
 let LAST_ST={};
 let mobsRequest=0;
 async function loadMobs(){
@@ -979,7 +1538,7 @@ function render(){const P=$('pane');P.innerHTML='';
 
 // ================= алиасы и триггеры (профиль персонажа) =================
 let PROF=null,psub='aliases',pq='',pedit=null;
-async function loadProf(){PROF=await j('/api/profile');buildHot();if(tab==='prof'||tab==='hot')render()}
+async function loadProf(){PROF=await j('/api/profile');buildHot();if(tab==='prof'||tab==='hot')render();if(GROUP)drawWalk()}
 function renderProf(P){buildHot();if(!PROF||!PROF.aliases){P.textContent='Профиль не загружен.';return}
  const top=document.createElement('div');top.style.cssText='display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px';
  top.innerHTML='<label><input type="checkbox" id="trg"> триггеры работают</label>';
@@ -1011,7 +1570,7 @@ function editor(){const e=document.createElement('div');e.className='ped';
  const save=document.createElement('button');save.className='p';save.textContent='Сохранить';save.onclick=async()=>{if(!ins[0].value.trim()){alert('Заполните первое поле');return}PROF=await j('/api/profile',{method:'POST',body:JSON.stringify({i:pedit.i,line:ta.value.replace(/\n/g,' ')})});pedit=null;render()};
  const del=document.createElement('button');del.textContent='Удалить';del.onclick=async()=>{if(!confirm('Удалить строку из профиля клиента?'))return;PROF=await j('/api/profile',{method:'POST',body:JSON.stringify({i:pedit.i,line:''})});pedit=null;render()};
  const cn=document.createElement('button');cn.textContent='Отмена';cn.onclick=()=>{pedit=null;render()};
-  row.append(save);row.append(del);row.append(cn);e.appendChild(row);
+ row.append(save);row.append(del);row.append(cn);e.appendChild(row);
  const hint=document.createElement('div');hint.style.cssText='font-size:11px;color:var(--mut)';hint.textContent='Из строки ввода: алиас йц ,убить 2.  ·  триг Вы запищали ,прыг  ·  -алиас йц  ·  -триг Вы запищали  ·  или как в JMC: #alias {имя} {команды}, #action {текст} {команды}.';e.appendChild(hint);
  setTimeout(()=>ins[0].focus(),0);return e}
 loadProf();
@@ -1040,8 +1599,8 @@ addEventListener('keydown',e=>{if(!hotOn||e.metaKey||e.key==='F5'||cmd.type==='p
 
 // ================= окна: свободные; размер и положение хранятся долями рабочего поля и масштабируются вместе с окном приложения =================
 // тащить — за заголовок; менять размер — за любой край и угол; ⟳ — повернуть (поменять ширину и высоту); ✕ — закрыть (вернуть — в «Опции»)
-const WINS=['w-con','w-mm','w-nav','w-room','w-map','w-chat','w-grp','w-tabs','w-chk'],LKEY='free_v1_'+location.port;let layOn=false;
-const DEFLAY={pos:{'w-con':[0,0,.46,1],'w-mm':[.465,0,.19,.32],'w-nav':[.655,0,.13,.32],'w-room':[.785,0,.215,.32],'w-map':[.465,.325,.535,.34],'w-chat':[.465,.67,.30,.33],'w-grp':[.77,.67,.23,.33],'w-tabs':[.55,.3,.42,.55],'w-chk':[.465,.67,.30,.33]},hid:{'w-tabs':1,'w-chk':1},navPinned:true};
+const WINS=['w-con','w-mm','w-nav','w-room','w-map','w-chat','w-grp','w-tabs','w-chk','w-walk'],LKEY='free_v1_'+location.port;let layOn=false;
+const DEFLAY={pos:{'w-con':[0,0,.46,1],'w-mm':[.465,0,.19,.32],'w-nav':[.655,0,.13,.32],'w-room':[.785,0,.215,.32],'w-map':[.465,.325,.535,.34],'w-chat':[.465,.67,.30,.33],'w-grp':[.77,.67,.23,.33],'w-tabs':[.55,.3,.42,.55],'w-chk':[.465,.67,.30,.33],'w-walk':[.465,.325,.535,.34]},hid:{'w-tabs':1,'w-chk':1,'w-walk':1},navPinned:true};
 let LAY=JSON.parse(JSON.stringify(DEFLAY));
 try{const s=JSON.parse(localStorage.getItem(LKEY));if(s&&s.pos){LAY=Object.assign(LAY,s);LAY.pos=Object.assign({},DEFLAY.pos,s.pos);LAY.hid=Object.assign({},DEFLAY.hid,s.hid)}}catch(e){}
 const MINW=150,MINH=80;
@@ -1303,13 +1862,16 @@ es.onmessage=async ev=>{const m=JSON.parse(ev.data),d=m.d;
  if(m.t==='text')ansi(d);else if(m.t==='echo'){if(d==='гр'&&GR_AUTO>0){GR_AUTO--}else{note(d,'echo');if(/^(пгр позиц ряд холд|гр|инв|обл|сч)$/.test(d)&&lastVis&&Date.now()>GRSHOW)lastVis.classList.add('g')}}else if(m.t==='sys'){if(d.startsWith('ЧЕК: '))addChk(d.slice(5));else note(d,'sys')}else if(m.t==='status')setStatus(d==='on');
  else if(m.t==='password'){cmd.type=d?'password':'text';cmd.classList.toggle('pw',d);cmd.placeholder=d?'пароль':'команда (; — несколько, ↑↓ — история)';cmd.focus()}
  else if(m.t==='st')status(d);else if(m.t==='room')room(d);else if(m.t==='card')showMobCard(d);else if(m.t==='mob_card_saved'&&Z?.zone===d)await loadMobs();else if(m.t==='minimap')drawMini(d);
- else if(m.t==='mobs'){MAPMOBS=d;draw()}else if(m.t==='pos')pos(d);else if(m.t==='alert')alertMsg(d);else if(m.t==='check')checkMsg(d);else if(m.t==='autolook')$('al').checked=d;else if(m.t==='group'){GROUP=d;drawGroup()}else if(m.t==='profile'){loadProf()}else if(m.t==='trigs'){if(PROF)PROF.enabled=d;if(tab==='prof')render()}
+  else if(m.t==='mobs'){MAPMOBS=d;draw()}else if(m.t==='pos')pos(d);else if(m.t==='alert')alertMsg(d);else if(m.t==='check')checkMsg(d);else if(m.t==='autolook')$('al').checked=d;else if(m.t==='group'){GROUP=d;GROUP_SEQ++;drawGroup();drawWalk()}else if(m.t==='columns'){COLUMN_CATALOG=d}else if(m.t==='status_format'){STATUS_FORMAT=d}else if(m.t==='profile'){loadProf()}else if(m.t==='trigs'){if(PROF)PROF.enabled=d;if(tab==='prof')render()}
+ else if(m.t==='run')drawRun(d)
  else if(m.t==='rooms'){clearTimeout(window._rt);window._rt=setTimeout(async()=>{if(Z&&cur&&Z.zone===cur.area){const keep=[ox,oy,sc,AL];await loadZone(Z.zone);[ox,oy,sc,AL]=keep;draw()}},1500)}
- else if(m.t==='init'){setStatus(d.status==='on');setHM();if(d.group){GROUP=d.group;drawGroup()}if(d.st&&d.st.hp!=null)status(d.st);if(d.room)room(d.room);if(d.card)showMobCard(d.card);if(d.minimap)drawMini(d.minimap);MAPMOBS=d.mobs||{};if(d.cur)pos({...d.cur,trail:d.trail})}};
+  else if(m.t==='init'){setStatus(d.status==='on');setHM();if(d.group){GROUP=d.group;GROUP_SEQ++;drawGroup();drawWalk()}if(d.columnCatalog)COLUMN_CATALOG=d.columnCatalog;if(d.statusFormat)STATUS_FORMAT=d.statusFormat;if(d.st&&d.st.hp!=null)status(d.st);if(d.room)room(d.room);if(d.card)showMobCard(d.card);if(d.minimap)drawMini(d.minimap);MAPMOBS=d.mobs||{};if(d.cur)pos({...d.cur,trail:d.trail})}};
 // после F5 страница не знает, что идёт запрос пароля — спросить у сервера и включить поле пароля
 function pwMode(on){cmd.type=on?'password':'text';cmd.classList.toggle('pw',on);cmd.placeholder=on?'пароль':'команда (; — несколько, ↑↓ — история)';if(on)cmd.focus()}
 setInterval(()=>j('/log?from=999999').then(d=>{if(d.state==='pass'&&cmd.type!=='password')pwMode(true);else if(d.state!=='pass'&&cmd.type==='password')pwMode(false)}).catch(()=>{}),1500);
-j('/api/info').then(i=>{$('ver').textContent='v'+i.version;document.title=i.name?i.name+' — '+i.app:i.app;$('al').checked=!!i.autolook});
+j('/api/info').then(i=>{$('ver').textContent='v'+i.version;document.title=i.name?i.name+' — '+i.app:i.app;$('al').checked=!!i.autolook;
+ $('openNecroDialog').hidden=!i.necro;$('openFragDialog').hidden=!!i.necro});
+j('/api/run').then(drawRun).catch(()=>{});
 $('al').onchange=e=>fetch('/api/autolook?on='+(e.target.checked?1:0));
 (async()=>{compass({});render();WALKS=await j('/api/walks');await zones();if(!Z&&$('zsel').options.length&&!cur){const o=[...$('zsel').options].find(o=>o.value==='Город Элендор')||$('zsel').options[0];await loadZone(o.value)}render()})();
 cmd.focus();

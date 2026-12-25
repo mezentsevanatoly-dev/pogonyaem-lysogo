@@ -12,6 +12,7 @@
 !/LICENSE
 !/VERSION
 !/обновить.py
+!/launch.py
 
 # данные клиента: карта и мобы (game.db), известные строки, клетки зон и ДТ (читает server.py)
 !/data/
@@ -19,9 +20,12 @@
 !/data/game.db
 !/data/известные_строки.txt
 !/data/presence_words.txt
+!/data/presence_vocab.txt
 !/data/ЗОНЫ/
 /data/ЗОНЫ/*
 !/data/ЗОНЫ/дт_выходы.txt
+!/data/ЗОНЫ/запрет_выходы.txt
 !/data/ЗОНЫ/*/
 /data/ЗОНЫ/*/*
 !/data/ЗОНЫ/*/клетки.csv
+!/data/ЗОНЫ/*/переходы.csv
