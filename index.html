@@ -78,6 +78,22 @@ form{display:flex;gap:8px;padding:8px;border-top:1px solid var(--brd)}
 #accountForm{display:grid;gap:10px}#accountForm h3,#accountError{margin:0}
 #accountForm label{display:grid;gap:4px}#accountForm label[hidden]{display:none}#accountForm .row{display:flex;gap:8px;justify-content:flex-end}
 #accountError{color:#ff9b89}#accountHint{color:var(--mut)}
+#fragDialog,#kitDialog{background:var(--panel);color:var(--fg);border:1px solid var(--brd);border-radius:10px;padding:20px 24px;width:min(620px,94vw);max-height:88vh;overflow:auto}
+#fragDialog{width:min(440px,92vw)}
+#fragDialog::backdrop,#kitDialog::backdrop{background:#0f1115cc}
+#fragForm,#kitForm{display:grid;gap:10px;padding:0;border:0}
+#fragForm h3,#kitForm h3{margin:0;color:var(--acc)}
+#fragForm label,#kitForm label{display:grid;gap:4px}
+#fragForm .row,#kitForm .row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+#fragHint,#kitHint{color:var(--mut)}
+#fragCurrent{color:var(--mut)}
+#fragError,#kitError{color:#ff9b89;margin:0;min-height:1.2em}
+.kit-section{border:1px solid var(--brd);border-radius:8px;padding:10px;display:grid;gap:8px;background:var(--panel2)}
+.kit-section h4{margin:0;color:var(--acc);font-size:14px}
+.kit-direction{border-left:3px solid var(--acc);padding-left:8px;display:grid;gap:6px}
+.kit-direction b{color:var(--warn)}
+.kit-preview{white-space:pre-wrap;font:12px Consolas,monospace;background:var(--bg);border:1px solid var(--brd);border-radius:6px;padding:6px 8px;color:var(--fg)}
+#kitCustomNote{color:var(--warn);font-size:12px}
 #npd{position:fixed;inset:0;z-index:110;background:#0f1115ee;display:none;align-items:center;justify-content:center}#npd.on{display:flex}
 #npd>div{background:var(--panel);border:1px solid var(--brd);border-radius:10px;padding:20px 24px;width:340px;display:flex;flex-direction:column;gap:10px}
 #npd h3{margin:0;color:var(--acc)}#npd label{display:flex;gap:6px;align-items:center}#npd .row{display:flex;gap:8px;justify-content:flex-end}#npd small{color:var(--mut)}
@@ -170,6 +186,55 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1p
   <div class="row"><button type="button" id="accountCancel">Отмена</button><button id="accountSave" type="submit">Сохранить и войти</button></div>
  </form>
 </dialog>
+<dialog id="fragDialog" aria-labelledby="fragTitle">
+ <form id="fragForm">
+  <h3 id="fragTitle">Фраг</h3>
+  <small id="fragHint">Каст для команды «фраг» выбранного профиля. Например: землетрясение или гроза. Сохраняется в алиас «фраг»; остальные боевые команды не меняются. Проверка и сохранение не отправляют команд в игру.</small>
+  <label>Каст для команды «фраг» <input id="fragCast" maxlength="4000" required placeholder="например: землетрясение или гроза" autocomplete="off"></label>
+  <small id="fragCurrent"></small>
+  <div id="fragPreview" class="kit-preview" hidden></div>
+  <p id="fragError" role="alert"></p>
+  <div class="row">
+   <button type="button" id="fragCheck">Проверить</button>
+   <button type="button" id="fragCancel">Отмена</button>
+   <button id="fragSave" type="submit">Сохранить</button>
+  </div>
+ </form>
+</dialog>
+<dialog id="kitDialog" aria-labelledby="kitTitle">
+ <form id="kitForm">
+  <h3 id="kitTitle">Комплект</h3>
+  <small id="kitHint">Настройка команд +сет (надеть) и -сет (снять) для выбранного профиля. Сохранение и проверка не отправляют команд в игру и не меняют остальные команды профиля.</small>
+  <div id="kitCustomNote" hidden></div>
+  <div class="kit-section" id="kitEquipmentSection">
+   <h4>Отдел комплекта</h4>
+   <div class="kit-direction"><b>+сет · надеть</b>
+    <label>Отдел комплекта (+сет) <input id="kitEquipPlus" maxlength="64" placeholder="например: друид" autocomplete="off"></label>
+   </div>
+   <div class="kit-direction"><b>-сет · снять</b>
+    <label>Отдел комплекта (-сет) <input id="kitEquipMinus" maxlength="64" placeholder="например: друид" autocomplete="off"></label>
+   </div>
+  </div>
+  <div class="kit-section" id="kitConsumablesSection">
+   <h4>Отделы расходников</h4>
+   <div class="kit-direction"><b>Ингредиенты</b>
+    <label>Ингредиенты (+сет), команды через ; <input id="kitIngrPlus" maxlength="4000" placeholder="например: заб :розы все20; заб все.тюль" autocomplete="off"></label>
+    <label>Ингредиенты (-сет), команды через ; <input id="kitIngrMinus" maxlength="4000" placeholder="например: сдать :розы все.роза; сд все.тюль" autocomplete="off"></label>
+   </div>
+   <div class="kit-direction"><b>Свитки и колбы</b>
+    <label>Свитки и колбы (+сет), команды через ; <input id="kitConsPlus" maxlength="4000" placeholder="например: заб все.освоб все.панац все.охр все.камней все.фляг" autocomplete="off"></label>
+    <label>Свитки и колбы (-сет), команды через ; <input id="kitConsMinus" maxlength="4000" placeholder="например: сдать все.освоб все.панац все.охр все.камней все.фляг" autocomplete="off"></label>
+   </div>
+  </div>
+  <div id="kitPreview" class="kit-preview" hidden></div>
+  <p id="kitError" role="alert"></p>
+  <div class="row">
+   <button type="button" id="kitCheck">Проверить</button>
+   <button type="button" id="kitCancel">Отмена</button>
+   <button id="kitSave" type="submit">Сохранить</button>
+  </div>
+ </form>
+</dialog>
 <div id="npd"><div><h3>Новый профиль</h3>
  <input id="npn" placeholder="имя персонажа" maxlength="32" autocomplete="off">
  <label><input type="radio" name="npm" value="clean" checked> Чистый (без алиасов и триггеров)</label>
@@ -188,7 +253,7 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1p
   <label style="font-size:12px;color:var(--mut)" title="незнакомых мобов (нет в базе) осматривать самому и записывать карточку"><input type="checkbox" id="al"> автоосмотр</label>
   <label style="font-size:12px;color:var(--mut)" title="показать загаганные и схлопнутые строки"><input type="checkbox" id="sg"> скрытое</label>
   <div id="opt" style="margin-left:auto;position:relative"><button id="optb">Опции ▾</button>
-    <div id="optm"><button data-w="w-chat">💬 Сообщения</button><button data-w="w-chk">✅ Проверки</button><button data-w="w-nav">🧭 Движение</button><button data-w="w-mm">Миникарта</button><button data-w="w-room">Комната и моб</button><button data-w="w-map">Карта зоны</button><button data-t="grp">👥 Группа</button><hr><button data-t="mobs">Мобы зоны</button><button data-t="walks">Спидволки</button><button data-t="rn">Заметки к клеткам</button><button data-t="prof">Алиасы и триггеры</button><button id="openAliasButtons" type="button">Кнопки алиасов</button><button data-t="hot">Хоткеи</button><hr><button id="lay">⟲ Окна по умолчанию</button></div></div>
+    <div id="optm"><button data-w="w-chat">💬 Сообщения</button><button data-w="w-chk">✅ Проверки</button><button data-w="w-nav">🧭 Движение</button><button data-w="w-mm">Миникарта</button><button data-w="w-room">Комната и моб</button><button data-w="w-map">Карта зоны</button><button data-t="grp">👥 Группа</button><hr><button data-t="mobs">Мобы зоны</button><button data-t="walks">Спидволки</button><button data-t="rn">Заметки к клеткам</button><button data-t="prof">Алиасы и триггеры</button><button id="openFragDialog" type="button">Фраг</button><button id="openKitDialog" type="button">Комплект</button><button id="openAliasButtons" type="button">Кнопки алиасов</button><button data-t="hot">Хоткеи</button><hr><button id="lay">⟲ Окна по умолчанию</button></div></div>
   <button id="rst" title="Закрыть клиента, открыть заново с этим же профилем и войти в игру">⟳ Перезапуск</button>
   <button id="btn" title="F12">Подключиться</button>
   <button id="accountOpen" type="button" title="Изменить логин и пароль профиля">Данные входа</button>
@@ -205,7 +270,7 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1p
   <section class="win" id="w-nav"><div class="wt"><span>Движение</span><button type="button" class="wm" id="navLabels" aria-label="Текст на кнопках движения" aria-pressed="false" title="Стрелки или текст на кнопках">Текст</button><button type="button" id="navPin" class="wm" aria-label="Закрепить поверх панелей" aria-pressed="true" title="Закрепить поверх панелей">📌</button><span class="wx" data-close="w-nav" title="закрыть">✕</span></div><div class="wbody" id="navb"><div id="compass"></div></div></section>
   <section class="win" id="w-chat"><div class="wt"><span>Сообщения</span><label class="wopt" title="оставлять сообщения клана, союза и группы и в окне игры"><input type="checkbox" id="chgame"> и в игре</label><span class="wm" id="chclr" title="очистить окно">🗑</span><span class="wx" data-close="w-chat" title="закрыть">✕</span></div><div class="wbody" id="chat"></div></section>
   <section class="win" id="w-chk"><div class="wt"><span>Проверки</span><span class="wm" id="chkclr" title="очистить окно">🗑</span><span class="wx" data-close="w-chk" title="закрыть">✕</span></div><div class="wbody" id="chk"></div></section>
-  <section class="win" id="w-room"><div class="wt"><span>Комната и моб</span><span class="wx" data-close="w-room" title="закрыть">✕</span></div><div class="wbody" id="roomp"><table id="rl"><thead><tr><th scope="col">Имя</th><th scope="col">Ур.</th><th scope="col">Класс</th><th scope="col">СИДИТ</th><th scope="col">ХОЛД</th><th scope="col">МОЛЧ</th><th scope="col" title="Оковы тьмы">ОК.ТЬ</th><th scope="col" title="Лаг от молний">ЛАГ</th></tr></thead><tbody></tbody></table></div></section>
+  <section class="win" id="w-room"><div class="wt"><span>Комната и моб</span><span class="wx" data-close="w-room" title="закрыть">✕</span></div><div class="wbody" id="roomp"><table id="rl"><thead><tr><th scope="col">Имя</th><th scope="col">Ур.</th><th scope="col">Класс</th><th scope="col">СИДИТ</th><th scope="col">ХОЛД</th><th scope="col">МОЛЧ</th><th scope="col" title="Оковы тьмы">ОК.ТЬ</th><th scope="col" title="Лаг от молний">ЛАГ</th></tr></thead><tbody></tbody></table><div id="mobcard" hidden></div></div></section>
     <section class="win" id="w-map"><div class="wt"><span>Карта зоны</span><span class="wx" data-close="w-map" title="закрыть">✕</span></div>
       <div class="mtop"><select id="zsel"></select><button id="here" class="p">📍 Где я</button><label><input type="checkbox" id="follow" checked> следить</label><input id="find" placeholder="поиск клетки" size="14"><span style="color:var(--mut);font-size:12px" id="zinfo"></span></div>
       <div id="mapw"><canvas id="cv"></canvas><div id="tip"></div><div id="pad"><span></span><button data-p="up">▲</button><span></span><button data-p="left">◀</button><button data-p="ctr" title="к персонажу">⌖</button><button data-p="right">▶</button><span></span><button data-p="down">▼</button><span></span><button data-p="zin">+</button><button data-p="zout">−</button><span></span><button data-p="fup" title="этаж выше">⇧</button><span id="flv" style="text-align:center;color:var(--mut);align-self:center;font-size:11px"></span><button data-p="fdn" title="этаж ниже">⇩</button></div></div>
@@ -221,6 +286,31 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1p
 </main>
 <div id="alert"></div>
 <script>
+const windowSettings=/* WINDOW_SETTINGS */ null;
+const windowSettingsKeys={layout:'free_v1_',nav_labels:'nav_labels_',grauto:'grauto_',hidemap:'hidemap',chgame:'chgame'};
+const windowSettingsKey=name=>['layout','nav_labels','grauto'].includes(name)?windowSettingsKeys[name]+location.port:windowSettingsKeys[name];
+if(windowSettings?.profile){
+ try{
+  const last=localStorage.getItem('window_settings_profile');
+  for(const name of Object.keys(windowSettingsKeys)){
+   const key=windowSettingsKey(name), value=windowSettings.values[name];
+   if(typeof value==='string')localStorage.setItem(key,value);
+   else if(last&&last!==windowSettings.profile)localStorage.removeItem(key);
+  }
+  localStorage.setItem('window_settings_profile',windowSettings.profile);
+ }catch(e){}
+}
+function saveWindowSetting(name,value){
+ if(!windowSettings?.profile)return;
+ const body=JSON.stringify({profile:windowSettings.profile,values:{[name]:value}});
+ if(!navigator.sendBeacon('/api/window-settings',body))
+  fetch('/api/window-settings',{method:'POST',body,keepalive:true}).catch(()=>{});
+}
+if(windowSettings?.profile)addEventListener('pagehide',()=>{
+ const {screenX:x,screenY:y,outerWidth:width,outerHeight:height}=window;
+ if(width>0&&height>0)saveWindowSetting('window',JSON.stringify({x,y,width,height}));
+});
+
 const $=id=>document.getElementById(id);const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const DW={N:'север',S:'юг',E:'восток',W:'запад',U:'вверх',D:'вниз'};
 async function j(u,o){const r=await fetch(u,o);return r.json()}
@@ -266,14 +356,14 @@ function showLive(){if(atBottom()){live.style.display='none';return}live.style.d
  vis.reverse().forEach(n=>live.appendChild(n.cloneNode(true)));live.scrollTop=live.scrollHeight}
 out.addEventListener('scroll',showLive);
 // Esc — закрыть буфер прокрутки (вниз к последним строкам); клик в любом месте окна — курсор в строку ввода
-addEventListener('keydown',e=>{if(e.key!=='Escape'||$('accountDialog').open||$('aliasButtonDialog').open)return;const t=e.target;
+addEventListener('keydown',e=>{if(e.key!=='Escape'||$('accountDialog').open||$('aliasButtonDialog').open||$('fragDialog').open||$('kitDialog').open)return;const t=e.target;
  if(t!==cmd&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'))return;          // в полях закладок Esc свой
  // первый Esc закрывает буфер прокрутки, второй (буфер уже закрыт) очищает строку ввода
  if(!atBottom()){out.scrollTop=out.scrollHeight;showLive()}
  else if(cmd.type!=='password'){cmd.value='';histReset()}
  cmd.focus()});
 // pointerup в фазе перехвата: срабатывает и после перетаскивания окон (там pointerdown гасит mouseup) и на карте
-addEventListener('pointerup',e=>{const t=e.target;if(!t.closest||t.closest('input,textarea,select,button,label,a,#optm,#tip,#pick,#npd,#accountDialog,#aliasButtonDialog,[data-close]'))return;
+addEventListener('pointerup',e=>{const t=e.target;if(!t.closest||t.closest('input,textarea,select,button,label,a,#optm,#tip,#pick,#npd,#accountDialog,#aliasButtonDialog,#fragDialog,#kitDialog,[data-close]'))return;
  setTimeout(()=>{const s=getSelection();if(!s||String(s).length===0)cmd.focus({preventScroll:true})},0)},true);
 // окно приложения снова стало активным (переключились между двумя окнами) — курсор в строку ввода
 addEventListener('focus',()=>{const a=document.activeElement;if(!a||a===document.body)cmd.focus({preventScroll:true})});
@@ -436,6 +526,112 @@ $('accountForm').onsubmit=async e=>{
  }catch{$('accountError').textContent='Не удалось сохранить данные входа.'}
  finally{button.disabled=false}
 };
+// ================= окна «Фраг» и «Комплект» =================
+let fragProfile='',kitProfile='';
+async function openFragDialog(){
+ const info=await j('/api/info');
+ if(!info.name){note('Сначала выберите профиль.','sys');return}
+ fragProfile=info.name;
+ try{
+  const d=await j('/api/frag');
+  $('fragForm').reset();
+  $('fragCast').value=d.cast||'';
+  $('fragCurrent').textContent=d.exists
+   ? 'Сейчас в профиле: '+(d.body||'(пусто)')
+   : 'В профиле пока нет алиаса «фраг» — он будет добавлен.';
+  $('fragError').textContent='';
+  $('fragPreview').hidden=true;$('fragPreview').textContent='';
+  $('fragTitle').textContent='Фраг · '+fragProfile;
+  $('fragDialog').showModal();
+  $('fragCast').focus();$('fragCast').select();
+ }catch{note('Не удалось открыть окно «Фраг».','sys')}
+}
+function fragPayload(){return {profile:fragProfile,cast:$('fragCast').value}}
+$('openFragDialog').onclick=openFragDialog;
+$('fragCancel').onclick=()=>$('fragDialog').close();
+$('fragCheck').onclick=async()=>{
+ $('fragError').textContent='';$('fragPreview').hidden=true;
+ try{
+  const r=await j('/api/frag/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(fragPayload())});
+  if(!r.ok){$('fragError').textContent=r.error||'Проверка не удалась.';return}
+  $('fragPreview').hidden=false;
+  $('fragPreview').textContent='Команды после расширения (в игру не отправлялись):\n'+(r.commands&&r.commands.length?r.commands.join('; '):'(нет команд)');
+ }catch{$('fragError').textContent='Не удалось проверить настройку.'}
+};
+$('fragForm').onsubmit=async e=>{
+ e.preventDefault();
+ const button=$('fragSave');button.disabled=true;$('fragError').textContent='';
+ try{
+  const r=await j('/api/frag',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(fragPayload())});
+  if(!r.ok){$('fragError').textContent=r.error||'Не удалось сохранить.';return}
+  fragProfile=r.profile||fragProfile;
+  $('fragDialog').close();
+  note('Фраг: команда «фраг» теперь использует «'+r.cast+'» ('+(r.body||'')+').','sys');
+  loadProf();
+ }catch{$('fragError').textContent='Не удалось сохранить настройку.'}
+ finally{button.disabled=false}
+};
+async function openKitDialog(){
+ const info=await j('/api/info');
+ if(!info.name){note('Сначала выберите профиль.','sys');return}
+ kitProfile=info.name;
+ try{
+  const d=await j('/api/kit');
+  $('kitForm').reset();
+  $('kitEquipPlus').value=(d.equipment&&d.equipment.plus)||'';
+  $('kitEquipMinus').value=(d.equipment&&d.equipment.minus)||'';
+  $('kitIngrPlus').value=(d.ingredients&&d.ingredients.plus)||'';
+  $('kitIngrMinus').value=(d.ingredients&&d.ingredients.minus)||'';
+  $('kitConsPlus').value=(d.consumables&&d.consumables.plus)||'';
+  $('kitConsMinus').value=(d.consumables&&d.consumables.minus)||'';
+  const noteBox=$('kitCustomNote');
+  noteBox.hidden=!d.custom;
+  noteBox.textContent=d.custom
+   ? 'В профиле есть нестандартные команды комплекта ('+d.custom_sets.join(', ')+'): они сохраняются без изменений. Здесь настраиваются обычные +сет и -сет.'
+   : '';
+  $('kitError').textContent='';
+  $('kitPreview').hidden=true;$('kitPreview').textContent='';
+  $('kitTitle').textContent='Комплект · '+kitProfile;
+  $('kitDialog').showModal();
+  $('kitEquipPlus').focus();
+ }catch{note('Не удалось открыть окно «Комплект».','sys')}
+}
+function kitPayload(){
+ return {profile:kitProfile,
+  equipment:{plus:$('kitEquipPlus').value,minus:$('kitEquipMinus').value},
+  ingredients:{plus:$('kitIngrPlus').value,minus:$('kitIngrMinus').value},
+  consumables:{plus:$('kitConsPlus').value,minus:$('kitConsMinus').value}};
+}
+$('openKitDialog').onclick=openKitDialog;
+$('kitCancel').onclick=()=>$('kitDialog').close();
+function showKitPreview(r){
+ const lines=[];
+ if(r.preview&&r.preview.plus)lines.push('+сет: '+(r.preview.plus.length?r.preview.plus.join('; '):'(нет команд)'));
+ if(r.preview&&r.preview.minus)lines.push('-сет: '+(r.preview.minus.length?r.preview.minus.join('; '):'(нет команд)'));
+ if(r.preview&&r.preview.error)lines.push('Ошибка: '+r.preview.error);
+ $('kitPreview').hidden=false;
+ $('kitPreview').textContent='Команды после расширения (в игру не отправлялись):\n'+lines.join('\n');
+}
+$('kitCheck').onclick=async()=>{
+ $('kitError').textContent='';$('kitPreview').hidden=true;
+ try{
+  const r=await j('/api/kit/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(kitPayload())});
+  if(!r.ok){$('kitError').textContent=r.error||'Проверка не удалась.';return}
+  showKitPreview(r);
+ }catch{$('kitError').textContent='Не удалось проверить настройку.'}
+};
+$('kitForm').onsubmit=async e=>{
+ e.preventDefault();
+ const button=$('kitSave');button.disabled=true;$('kitError').textContent='';
+ try{
+  const r=await j('/api/kit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(kitPayload())});
+  if(!r.ok){$('kitError').textContent=r.error||'Не удалось сохранить.';return}
+  $('kitDialog').close();
+  note('Комплект сохранён для профиля '+kitProfile+'.','sys');
+  loadProf();
+ }catch{$('kitError').textContent='Не удалось сохранить настройку.'}
+ finally{button.disabled=false}
+};
 function put(c){cmd.value=c;cmd.focus()}
 function checkMsg(d){const a=$('alert');let n=60;clearInterval(a._c);clearTimeout(a._t);const f=()=>{a.textContent='ПРОВЕРКА ПРИСУТСТВИЯ! Ответь: молиться я здесь — '+n+' с  ['+d.join(' / ').slice(0,160)+']';a.style.display='block';};f();a.onclick=()=>{clearInterval(a._c);a.style.display='none'};a._c=setInterval(()=>{if(--n<=0){clearInterval(a._c);a.style.display='none'}else f()},1000)}
 function alertMsg(t){const a=$('alert');a.textContent=t;a.style.display='block';clearTimeout(a._t);a._t=setTimeout(()=>a.style.display='none',8000)}
@@ -507,7 +703,7 @@ function compass(ex){
 }
 $('navLabels').onclick=()=>{
  navText=!navText;
- try{localStorage.setItem(NAV_LABEL_KEY,navText?'text':'arrows')}catch(e){}
+ try{localStorage.setItem(NAV_LABEL_KEY,navText?'text':'arrows');saveWindowSetting('nav_labels',navText?'text':'arrows')}catch(e){}
  compass(lastEx);
 };
 function relabel(r){const m=new Map(r.mobs.filter(x=>x[2]).map(x=>[x[0].trim(),x[2]]));if(!m.size)return;   // в окне игры: строка моба -> «Имя · Проф · ур.» (оригинал в подсказке)
@@ -560,14 +756,31 @@ function drawRoomMobs(){
   }
  }
 }
+function showMobCard(card){
+ const panel=$('mobcard');
+ panel.replaceChildren();
+ panel.hidden=!card;
+ if(!card)return;
+ const title=document.createElement('strong');
+ title.textContent=card.name+' · '+card.cls+' · ур.'+card.level;
+ panel.appendChild(title);
+ const vitals=[card.hp&&'Хиты '+card.hp.join('/'),card.mana&&'Мана '+card.mana.join('/')].filter(Boolean).join(' · ');
+ for(const text of [vitals,card.flags?.join(', '),card.race,card.cond,card.skills&&'Навыки: '+card.skills,card.desc]){
+  if(!text)continue;
+  const line=document.createElement('div');
+  line.textContent=text;
+  panel.appendChild(line);
+ }
+}
 function room(r){
  const cell=r.vnum??cur?.vnum??null;
  const previous=cell===observedRoom?observedMobs:[];
- if(cell!==observedRoom)groupMobEffects.clear();
+ if(cell!==observedRoom){groupMobEffects.clear();showMobCard(null)}
  observedRoom=cell;
  observedMobs=[];
+ const visible=r.mob_positions&&new Set(r.mob_positions);
  for(const [text,color,label,index] of r.mobs){
-  if(!label&&(color!=='b5'||ownLine(text)||/^\s*\(очарован/i.test(text)))continue;
+  if(visible?!visible.has(index):!label&&(color!=='b5'||ownLine(text)||/^\s*\(очарован/i.test(text)))continue;
   const card=label?.match(/^(.*?) · (.*?) · ур\.(\d+)$/);
   const desc=text.replace(/\s*\.\.\..*$/,'').replace(/^\s*\([^)]*\)\s*/,'');
   const pose=desc.match(/^(.*?)\s+(стоит|сидит|лежит|летает|парит|спит|отдыхает|сражается)\s+(?:здесь|тут)(?=$|[\s,.!])/i);
@@ -633,7 +846,7 @@ function roomOf(v){return Z&&Z.rooms.find(r=>r[0]===v)}
 function focusRoom(r){const cv=$('cv');ox=cv.clientWidth/2-r[2]*sc;oy=cv.clientHeight/2-r[3]*sc}
 function setLevel(l){AL=l;$('flv').textContent='эт.'+l}
 let _rl=0;
-function pos(c){if(observedRoom&&observedRoom!==c.vnum){observedRoom=null;observedMobs=[];groupMobEffects.clear();drawRoomMobs()}cur=c;if(c.trail)TRAIL=c.trail;compass(c.exits);
+function pos(c){if(observedRoom&&observedRoom!==c.vnum){observedRoom=null;observedMobs=[];groupMobEffects.clear();showMobCard(null);drawRoomMobs()}cur=c;if(c.trail)TRAIL=c.trail;compass(c.exits);
  if(Z&&Z.zone===c.area&&!roomOf(c.vnum)&&Date.now()-_rl>700){_rl=Date.now();loadZone(c.area).then(()=>{const r=roomOf(c.vnum);if(r){setLevel(r[4]);draw()}})}
  {const r=roomOf(c.vnum);if(r&&r[4]!==AL)setLevel(r[4])}
  if($('follow').checked&&(!Z||Z.zone!==c.area))loadZone(c.area).then(()=>{const r=roomOf(c.vnum);if(r){setLevel(r[4]);focusRoom(r);draw()}});else{const r=roomOf(c.vnum);if(r&&$('follow').checked)keepIn(r);draw()}}
@@ -735,14 +948,22 @@ $('grpr').onclick=()=>send('гр');
 let GR_AUTO=0,GR_LAST=0;
 function grAuto(){if(!connected||Date.now()<GRSHOW||Date.now()-GR_LAST<1200)return;GR_LAST=Date.now();GR_AUTO++;send('гр')}
 try{const v=localStorage.getItem('grauto_'+location.port);$('grpa').checked=v===null?location.port==='8765':v==='1'}catch(e){}
-$('grpa').onchange=e=>{try{localStorage.setItem('grauto_'+location.port,e.target.checked?'1':'0')}catch(x){}};
+$('grpa').onchange=e=>{try{localStorage.setItem('grauto_'+location.port,e.target.checked?'1':'0');saveWindowSetting('grauto',e.target.checked?'1':'0')}catch(x){}};
 setInterval(()=>{if($('grpa').checked)grAuto()},2500);
 GRG.push(/^\s+Имя\s+H\s+М\s+V\s/,/^\s+Имя\s+(H\s+)?Позиция\s+Рядом/,/^-{30,}\s*$/,/^\s{0,3}\S.*\s(Стоит|Сражается|Сидит|Отдыхает|Спит|Лежит|Оглушен\S*|Без сознания)\s+[ДН]\s/);   // таблица группы — только в окно группы, кроме ручной команды «группа»
 // точные хп своих персонажей из соседних окон клиента
 setInterval(async()=>{for(const p of [8765,8766,8767,8768,8769,8770]){if(String(p)===location.port)continue;try{const s=await (await fetch('http://localhost:'+p+'/api/state')).json();if(s.name&&s.st)OTHER[s.name]=s.st}catch(e){}}
  OTHER[document.title.split(' — ')[0]]=LAST_ST;if(GROUP)drawGroup()},5000);
 let LAST_ST={};
-async function loadMobs(){if(!Z)return;MOBS=await j('/api/mobs?zone='+encodeURIComponent(Z.zone));if(tab==='mobs')render()}
+let mobsRequest=0;
+async function loadMobs(){
+ if(!Z)return;
+ const zone=Z.zone, request=++mobsRequest;
+ const rows=await j('/api/mobs?zone='+encodeURIComponent(zone));
+ if(request!==mobsRequest||Z?.zone!==zone)return;
+ MOBS=rows;
+ if(tab==='mobs')render();
+}
 function expand(p){const m={n:'север',s:'юг',e:'восток',w:'запад',u:'вверх',d:'вниз'},o=[];for(const [,n,d] of p.matchAll(/(\d*)([nsewud])/g))for(let i=0;i<(+n||1);i++)o.push(m[d]);return o}
 function render(){const P=$('pane');P.innerHTML='';
  if(tab==='mobs'){if(!MOBS.length){P.textContent='В этой зоне карточек мобов в базе нет.';return}const t=document.createElement('table');t.innerHTML='<tr><th>Моб</th><th>Ур</th><th>Проф</th><th>Хиты</th><th>Опыт (ср.)</th><th>Убито</th></tr>';
@@ -826,7 +1047,7 @@ try{const s=JSON.parse(localStorage.getItem(LKEY));if(s&&s.pos){LAY=Object.assig
 const MINW=150,MINH=80;
 function wide(){return innerWidth>1000}
 function place(e,[x,y,w,h]){Object.assign(e.style,{left:Math.round(x)+'px',top:Math.round(y)+'px',width:Math.max(0,Math.round(w))+'px',height:Math.max(0,Math.round(h))+'px'})}
-function saveLayout(){if(!layOn)return;WINS.forEach(id=>{LAY.hid[id]=$(id).classList.contains('hid')?1:0});try{localStorage.setItem(LKEY,JSON.stringify(LAY))}catch(e){}}
+function saveLayout(){if(!layOn)return;WINS.forEach(id=>{LAY.hid[id]=$(id).classList.contains('hid')?1:0});try{localStorage.setItem(LKEY,JSON.stringify(LAY));saveWindowSetting('layout',JSON.stringify(LAY))}catch(e){}}
 function storePos(id){const e=$(id),d=$('desk'),W=d.clientWidth||1,H=d.clientHeight||1;LAY.pos[id]=[e.offsetLeft/W,e.offsetTop/H,e.offsetWidth/W,e.offsetHeight/H]}
 function tile(){if(!wide())return;const d=$('desk'),W=d.clientWidth,H=d.clientHeight;
  WINS.forEach(id=>{const e=$(id);if(e.classList.contains('hid'))return;let [x,y,w,h]=LAY.pos[id].map(Number);
@@ -895,10 +1116,10 @@ function addChk(t){const e=$('w-chk');if(e.classList.contains('hid'))showWin('w-
 $('chkclr').onclick=()=>{$('chk').innerHTML=''};
 $('chclr').onclick=()=>{$('chat').innerHTML=''};
 try{$('chgame').checked=localStorage.getItem('chgame')==='1';$('hm').checked=localStorage.getItem('hidemap')!=='0'}catch(e){}
-$('chgame').onchange=e=>{try{localStorage.setItem('chgame',e.target.checked?'1':'0')}catch(x){}};
+$('chgame').onchange=e=>{try{localStorage.setItem('chgame',e.target.checked?'1':'0');saveWindowSetting('chgame',e.target.checked?'1':'0')}catch(x){}};
 // карта, которую игра печатает при «реж карт да»: прячем в окне игры (сервер вырезает её из потока), она рисуется в миникарте
 const setHM=()=>{try{localStorage.setItem('hidemap',$('hm').checked?'1':'0')}catch(x){}fetch('/api/hidemap?on='+($('hm').checked?1:0))};
-$('hm').onchange=setHM;setHM();
+$('hm').onchange=()=>{setHM();saveWindowSetting('hidemap',$('hm').checked?'1':'0')};setHM();
 applyLayout();
 let aliasDeck={profile:'',buttons:[],locked:false}, aliasChoices=new Map(), aliasEditing=-1;
 const aliasOverlay=$('aliasOverlay'), aliasButtons=$('aliasButtons'), aliasDialog=$('aliasButtonDialog');
@@ -1081,10 +1302,10 @@ const es=new EventSource('/events');
 es.onmessage=async ev=>{const m=JSON.parse(ev.data),d=m.d;
  if(m.t==='text')ansi(d);else if(m.t==='echo'){if(d==='гр'&&GR_AUTO>0){GR_AUTO--}else{note(d,'echo');if(/^(пгр позиц ряд холд|гр|инв|обл|сч)$/.test(d)&&lastVis&&Date.now()>GRSHOW)lastVis.classList.add('g')}}else if(m.t==='sys'){if(d.startsWith('ЧЕК: '))addChk(d.slice(5));else note(d,'sys')}else if(m.t==='status')setStatus(d==='on');
  else if(m.t==='password'){cmd.type=d?'password':'text';cmd.classList.toggle('pw',d);cmd.placeholder=d?'пароль':'команда (; — несколько, ↑↓ — история)';cmd.focus()}
- else if(m.t==='st')status(d);else if(m.t==='room')room(d);else if(m.t==='minimap')drawMini(d);
+ else if(m.t==='st')status(d);else if(m.t==='room')room(d);else if(m.t==='card')showMobCard(d);else if(m.t==='mob_card_saved'&&Z?.zone===d)await loadMobs();else if(m.t==='minimap')drawMini(d);
  else if(m.t==='mobs'){MAPMOBS=d;draw()}else if(m.t==='pos')pos(d);else if(m.t==='alert')alertMsg(d);else if(m.t==='check')checkMsg(d);else if(m.t==='autolook')$('al').checked=d;else if(m.t==='group'){GROUP=d;drawGroup()}else if(m.t==='profile'){loadProf()}else if(m.t==='trigs'){if(PROF)PROF.enabled=d;if(tab==='prof')render()}
  else if(m.t==='rooms'){clearTimeout(window._rt);window._rt=setTimeout(async()=>{if(Z&&cur&&Z.zone===cur.area){const keep=[ox,oy,sc,AL];await loadZone(Z.zone);[ox,oy,sc,AL]=keep;draw()}},1500)}
- else if(m.t==='init'){setStatus(d.status==='on');setHM();if(d.group){GROUP=d.group;drawGroup()}if(d.st&&d.st.hp!=null)status(d.st);if(d.room)room(d.room);if(d.card)card(d.card);if(d.minimap)drawMini(d.minimap);MAPMOBS=d.mobs||{};if(d.cur)pos({...d.cur,trail:d.trail})}};
+ else if(m.t==='init'){setStatus(d.status==='on');setHM();if(d.group){GROUP=d.group;drawGroup()}if(d.st&&d.st.hp!=null)status(d.st);if(d.room)room(d.room);if(d.card)showMobCard(d.card);if(d.minimap)drawMini(d.minimap);MAPMOBS=d.mobs||{};if(d.cur)pos({...d.cur,trail:d.trail})}};
 // после F5 страница не знает, что идёт запрос пароля — спросить у сервера и включить поле пароля
 function pwMode(on){cmd.type=on?'password':'text';cmd.classList.toggle('pw',on);cmd.placeholder=on?'пароль':'команда (; — несколько, ↑↓ — история)';if(on)cmd.focus()}
 setInterval(()=>j('/log?from=999999').then(d=>{if(d.state==='pass'&&cmd.type!=='password')pwMode(true);else if(d.state!=='pass'&&cmd.type==='password')pwMode(false)}).catch(()=>{}),1500);

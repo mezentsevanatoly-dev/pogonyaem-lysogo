@@ -12,6 +12,7 @@
 Для инструментов:  POST /send (команды, по строке)   GET /log?from=N   GET /api/state
 """
 import collections
+import contextlib
 import glob
 import hashlib
 import json
@@ -26,6 +27,7 @@ import threading
 import time
 from collections import deque, defaultdict
 from datetime import datetime
+from functools import lru_cache
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
@@ -47,38 +49,49 @@ except OSError:
     VERSION = "dev"
 LOG = os.path.join(HERE, "game.log")
 UPDATE_LOCK = threading.Lock()
+GAME_LOG_LOCK = threading.Lock()
 INSTALL_ID = hashlib.sha256(os.path.normcase(os.path.realpath(HERE)).encode()).hexdigest()
 
 
 def append_game_log(path, lines, received_at):
     """Журнал текущих суток, предыдущие сутки хранятся отдельными файлами."""
-    try:
-        info = os.stat(path)
-    except FileNotFoundError:
-        info = None
-    if info and info.st_size:
-        previous_day = datetime.fromtimestamp(info.st_mtime).date()
-        if previous_day != received_at.date():
-            base, ext = os.path.splitext(path)
-            archive = f"{base}_{previous_day}{ext}"
-            serial = 2
-            while os.path.exists(archive):
-                archive = f"{base}_{previous_day}-{serial}{ext}"
-                serial += 1
-            os.rename(path, archive)
-    stamp = received_at.isoformat(sep=" ", timespec="milliseconds")
-    with open(path, "a", encoding="utf-8") as f:
-        f.writelines(f"{stamp} {line}\n" for line in lines)
+    with GAME_LOG_LOCK:
+        try:
+            info = os.stat(path)
+        except FileNotFoundError:
+            info = None
+        if info and info.st_size:
+            previous_day = datetime.fromtimestamp(info.st_mtime).date()
+            if previous_day != received_at.date():
+                base, ext = os.path.splitext(path)
+                archive = f"{base}_{previous_day}{ext}"
+                serial = 2
+                while os.path.exists(archive):
+                    archive = f"{base}_{previous_day}-{serial}{ext}"
+                    serial += 1
+                os.rename(path, archive)
+        stamp = received_at.isoformat(sep=" ", timespec="milliseconds")
+        with open(path, "a", encoding="utf-8") as f:
+            f.writelines(f"{stamp} {line}\n" for line in lines)
 
 
 # Снятие аффектов (Тадия/Зорон, О-001): КП, УД, забвение — всегда (afflict); лидер в холде/молчании — leader_free;
-# морф — morph_try; слепота/проклятие/болезнь/яд, когда Олирон не в строю — debuff_mass; своё — фляга (self_flask).
+# морф — morph_try; слепота/проклятие/болезнь/яд, когда Олирон не в строю — debuff_mass; своё — self_debuff_line и sync_self_debuffs.
 # Проверка стафа ГРУППЫ (осмотр других игроков, «Запускаю проверку стафа», сверка перед -сет) выключена (24.11.2026):
 # сделана криво. Свои чс/чколб/+сет/-сет работают как раньше. True — вернуть.
 CHEK_GROUP = False
 PALADIN = "олирон"
 ROUND = 2.5                                                    # раунд игры, с (справка РАУНД); все паузы снятия — в раундах
 LOOK_EVERY = 0.3                                               # «смотреть» в зоне: не чаще раза в N с (0.5 → 0.3, 26.11)
+
+# Банк у Аватары Ямерты — клетка «Веранда» (vnum 90001, зона «Перекресток миров»):
+# game.db rooms 90001; описание клетки «...тут можно воспользоваться услугами БАНКА»;
+# лог 25.12 13:18:38 «Веранда» / «Аватара Ямерта стоит тут.».
+AVATAR_BANK_VNUM = "90001"
+AVATAR_BANK_AREA = "Перекресток миров"
+AVATAR_BANK_NAME = "Веранда"
+BANK_KEEP = 200000
+BANK_REPEAT_GRACE = 8.0                                        # не повторять тот же старый статус при быстром перезаходе
 
 IAC, DONT, DO, WONT, WILL, SB, SE, GA = 255, 254, 253, 252, 251, 250, 240, 249
 MSDP = 69
@@ -93,8 +106,20 @@ STEP = {"N": (0, -1), "S": (0, 1), "E": (1, 0), "W": (-1, 0)}
 
 ANSI = re.compile(r"\x1b\[([0-9;]*)([A-Za-z])")
 # обычная и боевая строка состояния: «… 569067C [Айлина:Великолепное] [воин дроу:Великолепное] Вых:СЮ>>»
+# скобок бывает две и больше, а между первой и второй — дефис: «[я:…]-[защитник:…] [цель:…]» (а не только пробел)
 PROMPT = re.compile(r"^(?P<hp>\d+)H (?P<mp>\d+)M (?P<mv>\d+)V (?P<exp>\S+) (?P<coins>\d+)C "
-                    r"(?:\[(?P<me>[^\]:]+):(?P<mecond>[^\]]+)\] \[(?P<foe>[^\]:]+):(?P<foecond>[^\]]+)\] )?Вых:(?P<exits>\S*?)>+ ?")
+                    r"(?:(?P<conds>(?:\[[^\[\]]+\][ -]?)+) ?)?Вых:(?P<exits>\S*?)>+ ?")
+PROMPT_COND = re.compile(r"\[([^\[\]]+)\]")
+
+
+def prompt_conditions(p):
+    """Условия из строки состояния: [(имя, состояние), ...] в порядке скобок."""
+    out = []
+    for item in PROMPT_COND.findall(p.group("conds") or ""):
+        name, sep, cond = item.rpartition(":")
+        if sep:
+            out.append((name.strip(), cond.strip()))
+    return out
 MOBHEAD = re.compile(r"^(.+?) \[уровень (\d+)\], (.+)$")
 MAPCH = set("+-|:~/ @mMGRO%=$\"#?_]!>.v^")
 
@@ -574,26 +599,17 @@ def mob_names():
         return _mob_names
 
 
-_csv_zone = {"mt": 0.0, "by_zone": {}}
+@lru_cache(maxsize=1)
+def csv_zone_cards(path, mtime_ns, size):
+    by_zone = defaultdict(list)
+    with open(path, encoding="utf-8", errors="replace") as f:
+        next(f, None)
+        for entry in f:
+            parts = entry.rstrip("\r\n").split(";")
+            if len(parts) > 6:
+                by_zone[norm_line(parts[1])].append((parts[4], parts[6], parts[5], parts[3]))
+    return by_zone
 
-
-def csv_zone_lines():
-    """Строки мобов по зонам из карточки_мобов.csv (кэш по времени файла): подпись в комнате берётся и оттуда."""
-    try:
-        mt = os.path.getmtime(CARDS_CSV)
-    except OSError:
-        return {}
-    if _csv_zone["mt"] != mt:
-        by_zone = {}
-        try:
-            for ln in open(CARDS_CSV, encoding="utf-8", errors="replace").read().splitlines()[1:]:
-                p = ln.split(";")
-                if len(p) > 3 and p[1].strip() and p[3].strip():
-                    by_zone.setdefault(p[1].strip().lower(), set()).add(norm_line(p[3]))
-        except OSError:
-            return {}
-        _csv_zone["mt"], _csv_zone["by_zone"] = mt, by_zone
-    return _csv_zone["by_zone"]
 
 
 # после списка комнаты до строки состояния идут чужие события (чат, бой, приходы-уходы): это уже не содержимое комнаты
@@ -602,102 +618,103 @@ ROOM_END = re.compile(r"Вы |Вам |\S+ (?:сказал\S*|говорит|кр
                       r"|прекратил\S* следовать|начал\S* следовать|передал\S* .*лидерство)")
 MOB_POSE = re.compile(r"\b(?:стоит|стоят|сидит|сидят|летает|летают|лежит|лежат|отдыхает|отдыхают|спит|спят|сражается"
                       r"|сражаются|парит|кружит|ползает|висит)\b.*\b(?:здесь|тут)\b", re.I)
-FIGHT = re.compile(r"^(.+?) (?:стоит|стоят|сидит|сидят|летает|летают|лежит|лежат|отдыхает|отдыхают|спит|спят) здесь, сража\S+ с ")
 # моб вошёл в комнату: «Артиллерист I группы пришел с запада.», «Пещерные жуки приползли с востока.»,
 # «Эльф путешественник прибрел с севера.» — глаголы любые на «при…», лишь бы с направлением
 ARRIVE = re.compile(r"^(.+?) (при[а-яё]+) (?:с|из|от) [а-яё]+\.$")
 
 
-def mob_label(line, zone=""):
-    """«Имя · Проф · ур.N» из карточки по строке моба в комнате; None — карточки нет."""
+def mob_identity(line):
+    """Имя в строке комнаты без позы, противника и аур."""
     key = norm_line(line)
+    pose = MOB_POSE.search(key)
+    return key[:pose.start()].strip() if pose else ""
+
+
+def mob_label(line, zone=""):
+    """Подпись из карточки текущей зоны, включая знакомый вариант позы."""
+    if not zone:
+        return None
+    key, identity = norm_line(line), mob_identity(line)
     try:
-        c = db()
-        r = c.execute("""select k.name,k.prof,k.level from mob_lines m
-                         join mob_cards k on k.zone=m.zone and k.name=m.name
-                         where m.zone=? and m.line=?""", (zone, key)).fetchone()
-        if r:
-            c.close()
-            return f'{r["name"]} · {r["prof"] or "?"} · ур.{r["level"]}'
-        for r in c.execute("select name,prof,level,room from mob_cards order by zone<>?", (zone,)):
-            if r["room"] and norm_line(r["room"]) == key:
-                c.close()
-                return f'{r["name"]} · {r["prof"] or "?"} · ур.{r["level"]}'
-        for r in c.execute("select m.line,k.name,k.prof,k.level from mob_lines m join mob_cards k on k.zone=m.zone and k.name=m.name"):
-            if norm_line(r["line"]) == key:
-                c.close()
-                return f'{r["name"]} · {r["prof"] or "?"} · ур.{r["level"]}'
-        c.close()
-        if os.path.exists(CARDS_CSV):
-            rows = [ln.split(";") for ln in open(CARDS_CSV, encoding="utf-8", errors="replace").read().splitlines()[1:]]
-            rows = [p for p in rows if len(p) > 6]
-            for p in rows:
-                if norm_line(p[3]) == key:
-                    return f"{p[4]} · {p[6] or '?'} · ур.{p[5]}"
-        fm = FIGHT.match(re.sub(r"^\([^)]*\)\s*", "", line.strip()))     # «(очарован) » спереди не в счёт          # в бою строка своя у каждого («…сражается с Сьероном!»): ищем карточку по имени моба
-        if fm:
-            short = fm.group(1).lower().replace("ё", "е")
-            c = db()
-            for r in c.execute("select name,prof,level from mob_cards"):
-                if r["name"].lower().replace("ё", "е") == short:
-                    c.close()
-                    return f'{r["name"]} · {r["prof"] or "?"} · ур.{r["level"]}'
-            c.close()
-            for p in rows if os.path.exists(CARDS_CSV) else []:
-                f2 = FIGHT.match(p[3])          # короткое описание в бою ≠ имя карточки («Очарованная узница» = «Хранительница пепла»)
-                if p[4].lower().replace("ё", "е") == short or (f2 and f2.group(1).lower().replace("ё", "е") == short):
-                    return f"{p[4]} · {p[6] or '?'} · ур.{p[5]}"
-    except Exception as e:
+        with contextlib.closing(db()) as c:
+            direct = c.execute("""select k.name,k.prof,k.level from mob_lines m
+                                   join mob_cards k on k.zone=m.zone and k.name=m.name
+                                   where m.zone=? and m.line=?""", (zone, key)).fetchone()
+            if direct:
+                name, prof, level = direct
+                return f"{name} · {prof or '?'} · ур.{level}"
+            rows = list(c.execute("""select name,prof,level,room from mob_cards where zone=?
+                                      union all
+                                      select k.name,k.prof,k.level,m.line from mob_lines m
+                                      join mob_cards k on k.zone=m.zone and k.name=m.name
+                                      where m.zone=?""", (zone, zone)))
+        try:
+            stamp = os.stat(CARDS_CSV)
+            rows.extend(csv_zone_cards(CARDS_CSV, stamp.st_mtime_ns, stamp.st_size).get(norm_line(zone), ()))
+        except OSError:
+            pass
+        for exact in (True, False):
+            matches = {}
+            for name, prof, level, observed in rows:
+                if exact:
+                    matched = norm_line(observed or "") == key
+                else:
+                    matched = identity and identity in (mob_identity(observed or ""), norm_line(name))
+                if matched:
+                    matches.setdefault(norm_line(name), (name, prof, level))
+            if matches:
+                if len(matches) == 1:
+                    name, prof, level = next(iter(matches.values()))
+                    return f"{name} · {prof or '?'} · ур.{level}"
+                return None
+    except (OSError, sqlite3.Error) as e:
         print("label:", e)
     return None
 
 
 def card_room_line(ls):
-    """Строка моба из текста карточки, если осмотр был ручной и номер не назван: «… стоит здесь» и т.п."""
-    for s in ls:
-        t = s.strip()
-        if re.search(r"\s(?:стоит|сидит|летает|лежит|бредет|отдыхает|спит|сражается)\b.*(?:здесь|тут)", t) \
-                and not t.startswith(("Вы видите", "Квест", "Аффекты", "Навыки", "Хиты")):
-            return t
-    return None
+    """Строка существа в ответе сервера."""
+    return next((t for s in ls[1:] if (t := s.strip()) and MOB_POSE.search(t)
+                 and not t.startswith(("Вы видите", "Квест", "Аффекты", "Навыки", "Хиты"))), None)
 
 
-def mob_card_db(card, line, cur):
-    """Карточка ещё и в game.db (mob_cards) — чтобы её сразу видели «Мобы зоны» и подписи в комнате."""
-    try:
-        zone = (cur or {}).get("area") or ""
-        hp = "/".join(map(str, card["hp"])) if card["hp"] else ""
-        mp = "/".join(map(str, card["mana"])) if card["mana"] else ""
-        kind = "мирный" if any("мирн" in f.lower() for f in card.get("flags") or []) else "моб"
-        c = db()
-        c.execute("delete from mob_cards where zone=? and name=?", (zone, card["name"]))
-        c.execute("insert into mob_cards (zone,name,level,prof,hp,mana,skills,kind,desc,room) values (?,?,?,?,?,?,?,?,?,?)",
-                  (zone, card["name"], card["level"], card["cls"], hp, mp, card["skills"], kind, card["desc"], line))
-        c.execute("insert or replace into mob_lines (zone,line,name,word) values (?,?,?,?)",
-                  (zone, norm_line(line), card["name"], card["name"]))
-        c.commit()
-        c.close()
-        with _mob_names_lock:                       # новую карточку сразу знаем при входе в комнату
-            _mob_names.add(norm_line(card["name"]))
-    except Exception as e:
-        print("card db:", e)
+def card_matches(line, card, reply_line):
+    key = norm_line(line)
+    identity = mob_identity(line)
+    return bool(key and (key == norm_line(reply_line or "") or key == norm_line(card["name"])
+                        or re.search(r"(?<![а-яё])" + re.escape(key) + r"(?![а-яё])", norm_line(card["desc"]))
+                        or (identity and identity in (mob_identity(reply_line or ""), norm_line(card["name"])))))
 
 
-def save_card(card, line, cur):
-    new = not os.path.exists(CARDS_CSV)
+def mob_card_db(card, lines, zone):
+    hp = "/".join(map(str, card["hp"])) if card["hp"] else ""
+    mp = "/".join(map(str, card["mana"])) if card["mana"] else ""
+    kind = "мирный" if any("мирн" in f.lower() for f in card["flags"]) else "моб"
+    with contextlib.closing(db()) as c, c:
+        c.execute("""insert into mob_cards (zone,name,level,prof,hp,mana,skills,kind,desc,room)
+                     values (?,?,?,?,?,?,?,?,?,?)
+                     on conflict(zone,name) do update set level=excluded.level,prof=excluded.prof,
+                     hp=excluded.hp,mana=excluded.mana,skills=excluded.skills,kind=excluded.kind,
+                     desc=excluded.desc,room=excluded.room""",
+                  (zone, card["name"], card["level"], card["cls"], hp, mp, card["skills"], kind, card["desc"], lines[0]))
+        c.executemany("insert or replace into mob_lines (zone,line,name,word) values (?,?,?,?)",
+                      [(zone, key, card["name"], card["name"]) for key in dict.fromkeys(map(norm_line, lines))])
+    with _mob_names_lock:
+        _mob_names.add(norm_line(card["name"]))
+
+
+def save_card(card, lines, zone, vnum):
+    mob_card_db(card, lines, zone)
+    with _known_lock:
+        _known.update(map(norm_line, lines))
     clean = lambda x: str(x).replace(";", ",").replace("\n", " ")
     hp = "/".join(map(str, card["hp"])) if card["hp"] else ""
     mp = "/".join(map(str, card["mana"])) if card["mana"] else ""
-    row = [time.strftime("%d.%m.%Y %H:%M"), (cur or {}).get("area", ""), (cur or {}).get("vnum", ""), line,
+    row = [time.strftime("%d.%m.%Y %H:%M"), zone, vnum or "", lines[0],
            card["name"], card["level"], card["cls"], " ".join("[%s]" % f for f in card["flags"]), hp, mp,
            card["skills"], card["race"], card["desc"]]
     with open(CARDS_CSV, "a", encoding="utf-8") as f:
-        if new:
-            f.write(CARDS_HEAD)
-        f.write(";".join(clean(x) for x in row) + "\n")
-    with _known_lock:
-        _known.add(norm_line(line))
-    mob_card_db(card, line, cur)
+        f.write((CARDS_HEAD if not f.tell() else "") + ";".join(clean(x) for x in row) + "\n")
 
 
 # ======================= миникарта =======================
@@ -1005,16 +1022,38 @@ SOUNDS = {                     # (частота Гц, длительность 
 }
 
 
+def _hidden_popen_kwargs(detached=False, os_name=None):
+    """Флаги Popen: Windows — без консоли, macOS/Linux — отдельная сессия процесса."""
+    if (os.name if os_name is None else os_name) == "nt":
+        flags = 0x08000000                                  # CREATE_NO_WINDOW
+        if detached:
+            flags |= 0x00000008                             # DETACHED_PROCESS
+        return {"creationflags": flags}
+    return {"start_new_session": True}
+
+
 def play(name):
     def run():
         try:
-            import winsound
             wav = os.path.join(DATA, "звуки", name + ".wav")
-            if os.path.exists(wav):
-                winsound.PlaySound(wav, winsound.SND_FILENAME)
+            if os.name == "nt":
+                import winsound
+                if os.path.exists(wav):
+                    winsound.PlaySound(wav, winsound.SND_FILENAME)
+                else:
+                    for f, ms in SOUNDS.get(name, []):
+                        winsound.Beep(f, ms)
+            elif sys.platform == "darwin":
+                sound = wav if os.path.exists(wav) else "/System/Library/Sounds/Glass.aiff"
+                if os.path.exists(sound):
+                    subprocess.run(["/usr/bin/afplay", sound], check=False, timeout=12,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                else:
+                    subprocess.run(["/usr/bin/osascript", "-e", "beep"], check=False, timeout=8,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             else:
-                for f, ms in SOUNDS.get(name, []):
-                    winsound.Beep(f, ms)
+                sys.stdout.write("\a")
+                sys.stdout.flush()
         except Exception:
             pass
     threading.Thread(target=run, daemon=True).start()
@@ -1029,49 +1068,96 @@ def plog(msg):
         pass
 
 
+def _presence_answer(name, port, auto):
+    """Отправить «молиться я тут» в локальный клиент (до трёх попыток, каждая до 10 с)."""
+    import urllib.request
+    t0 = time.time()
+    for _ in range(3):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(
+                    "http://127.0.0.1:%s/send" % port,
+                    os.environ.get("PRESENCE_TEST_CMD", "молиться я тут").encode("utf-8"),
+                    method="POST"), timeout=10):
+                pass
+            plog("окно %s: «мол тут» нажато%s, клиент принял за %d мс" % (
+                name, " (авто)" if auto else "", (time.time() - t0) * 1000))
+            return True
+        except OSError as e:
+            plog("окно %s: «мол тут» не дошло до клиента: %r" % (name, e))
+    return False
+
+
+def _popup_without_tk(name, port, auto):
+    """Запасной режим без Tk: автоответ уходит, ручная проверка видна баннером в браузере."""
+    plog("окно %s: Tk недоступно, запасной режим%s" % (name, " (авто)" if auto else ""))
+    if auto:
+        time.sleep(0.8)
+        _presence_answer(name, port, auto)
+    else:
+        try:
+            import webbrowser
+            webbrowser.open("http://127.0.0.1:%s" % port)
+        except Exception:
+            pass
+
+
 def popup_main(name, port, lines, auto="0"):
     """Окно поверх всех при проверке присутствия: «мол тут» шлёт ответ в клиент name, «ок» переключает на его окно.
-    auto="1" — автопроверка: окно само жмёт «мол тут» через 0.8 с (ручная проверка-вопрос остаётся человеку)."""
-    import ctypes
-    import tkinter as tk
-    import urllib.request
+    auto="1" — автопроверка: окно само жмёт «мол тут» через 0.8 с (ручная проверка-вопрос остаётся человеку).
+    Если tkinter/Tk недоступен (частая ситуация на macOS), включается запасной режим без отдельного окна."""
     auto = str(auto) == "1"
+    try:
+        import tkinter as tk
+    except Exception as exc:
+        plog("окно %s: tkinter недоступен: %s" % (name, type(exc).__name__))
+        _popup_without_tk(name, port, auto)
+        return
     plog("окно %s: открыто%s" % (name, " (авто)" if auto else ""))
-    root = tk.Tk()
+    try:
+        root = tk.Tk()
+    except Exception as exc:
+        plog("окно %s: Tk не создано: %s" % (name, type(exc).__name__))
+        _popup_without_tk(name, port, auto)
+        return
+    ui = "Helvetica" if sys.platform == "darwin" else "Segoe UI"
     root.title("ПРОВЕРКА — " + name)
     root.configure(bg="#b00020")
     root.geometry("640x420+%d+%d" % (root.winfo_screenwidth() // 2 - 320, root.winfo_screenheight() // 4))
-    tk.Label(root, text="ПРОВЕРКА ПРИСУТСТВИЯ\n" + name, bg="#b00020", fg="white", font=("Segoe UI", 16, "bold")).pack(pady=8)
-    tk.Label(root, text=lines, bg="#b00020", fg="white", wraplength=430, font=("Segoe UI", 9)).pack()
+    tk.Label(root, text="ПРОВЕРКА ПРИСУТСТВИЯ\n" + name, bg="#b00020", fg="white", font=(ui, 16, "bold")).pack(pady=8)
+    tk.Label(root, text=lines, bg="#b00020", fg="white", wraplength=430, font=(ui, 9)).pack()
 
     def mol():
-        t0 = time.time()
-        for _ in range(3):                              # ответ не должен теряться молча: до трёх попыток, каждая до 10 с
-            try:
-                urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:%s/send" % port, os.environ.get("PRESENCE_TEST_CMD", "молиться я тут").encode("utf-8"), method="POST"), timeout=10)
-                plog("окно %s: «мол тут» нажато%s, клиент принял за %d мс" % (name, " (авто)" if auto else "", (time.time() - t0) * 1000))
-                break
-            except OSError as e:
-                plog("окно %s: «мол тут» не дошло до клиента: %r" % (name, e))
+        _presence_answer(name, port, auto)
         root.destroy()
 
     def ok():
-        u = ctypes.windll.user32
-        found = []
-        cb = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)(lambda h, _: found.append(h) or True)
-        u.EnumWindows(cb, 0)
-        for h in found:
-            b = ctypes.create_unicode_buffer(200)
-            u.GetWindowTextW(h, b, 200)
-            if u.IsWindowVisible(h) and b.value.startswith(name + " — "):
-                u.ShowWindow(h, 9)
-                u.SetForegroundWindow(h)
-                break
+        if sys.platform == "darwin":
+            try:                                           # по возможности переключиться на окно браузера
+                subprocess.run(["/usr/bin/osascript", "-e",
+                                'tell application "System Events" to set frontmost of (first process whose name is in '
+                                '{"Google Chrome","Microsoft Edge","Safari","Firefox","Brave Browser"}) to true'],
+                               check=False, timeout=4,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except Exception:
+                pass
+        elif os.name == "nt":
+            import ctypes
+            u = ctypes.windll.user32
+            found = []
+            cb = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)(lambda h, _: found.append(h) or True)
+            u.EnumWindows(cb, 0)
+            for h in found:
+                b = ctypes.create_unicode_buffer(200)
+                u.GetWindowTextW(h, b, 200)
+                if u.IsWindowVisible(h) and b.value.startswith(name + " — "):
+                    u.ShowWindow(h, 9)
+                    u.SetForegroundWindow(h)
+                    break
         root.destroy()
 
     tk.Button(root, text="мол тут", width=22, height=3, command=mol, bg="#2e7d32", fg="white", activebackground="#43a047",
-              font=("Segoe UI", 26, "bold")).pack(padx=10, pady=(0, 6))
-    tk.Button(root, text="ок", width=3, command=ok, font=("Segoe UI", 8)).pack(side="right", padx=10, pady=4)
+              font=(ui, 26, "bold")).pack(padx=10, pady=(0, 6))
+    tk.Button(root, text="ок", width=3, command=ok, font=(ui, 8)).pack(side="right", padx=10, pady=4)
 
     def beeper():
         while True:
@@ -1080,7 +1166,14 @@ def popup_main(name, port, lines, auto="0"):
     threading.Thread(target=beeper, daemon=True).start()
 
     def top():
-        root.attributes("-topmost", True)
+        try:
+            root.attributes("-topmost", True)
+        except Exception:
+            pass
+        try:
+            root.lift()
+        except Exception:
+            pass
         root.after(1000, top)
     if not auto:                                          # автопроверка отвечает сама — поверх всех не лезем
         top()
@@ -1110,22 +1203,39 @@ class Mud:
         self.room = None                # {name, desc[], exits, items[], mobs[]}
         self.room_stage = None          # None / name / desc / contents
         self.room_raw = []              # строки «комнаты» до «[ Exits: …]»: если Exits не пришёл — это проверка присутствия
+        self.room_bound = False         # снимок комнаты сверен с текущей клеткой MSDP: подписи можно брать из её зоны
+        self.room_previous_bound = False
         self.card = None
-        self.look_req = None            # ручной «см …»: (что искали, время, клетка) — по нему пишем карточку
+        self.card_vnum = None
+        self.look_req = None            # ручной «см …»: (строка, время, клетка, зона)
+        self.look_lock = threading.RLock()
         self.card_lines = None
         self.cur = None                 # {vnum, area, name, exits}
+        self.cur_fresh = True           # cur подтверждён MSDP текущего подключения (после реконнекта — False)
+        self.prompt_coins = None        # «…C» из последней строки состояния
+        self.bank_dep = {"room": None, "coins": None, "pending": None, "at": 0.0}
         self.trail = deque(maxlen=60)
         self.mobs = {}
         self.st = {}
         self.minimap = None
         self.autolook = False
+        self.yar_enabled = True
+        self.yar_t = float("-inf")
+        self.yar_lock = threading.Lock()
+        self.debuff_lock = threading.RLock()
+        self.self_aff = {}
+        self.debuff_active = {}
+        self.debuff_cleared = {}
+        self.debuff_confirmed = set()
+        self.self_morph_duration = None
         self.agri = None                # автокаст: None — как раньше (в своих зонах), True — «гг !агри» (везде), False — «гг !неагри» (нигде)
         self.leader_name = None         # текущий лидер группы (№1 в таблице) — помним с момента входа в группу
         self.profile = None
         self.grp = None                 # разбираемая таблица группы
         self.group = None               # последняя таблица группы
-        self.look_queue = []            # [(команда, строка моба)]
-        self.looking = collections.deque()      # отправленные «смотреть»: (строка моба, время); ответы приходят по порядку
+        self.look_queue = []            # [(позиция, строка моба)]
+        self.room_roster_revision = 0
+        self.looking = collections.deque()      # активный автоосмотр и снимок его цели
         self.nocard = {}                # строка -> сколько осмотров подряд не дали карточку
         self.not_enemy = set()          # строки, по которым 2 осмотра подряд без карточки: предмет/барьер/чармис, не враг
         self.look_skip = {}             # строка -> когда не вышло; через 5 мин пробуем снова (игроки и т.п. — зря, но не навсегда)
@@ -1147,7 +1257,8 @@ class Mud:
 
     def snapshot(self):
         return {"status": "on" if self.connected else "off", "cur": self.cur, "trail": list(self.trail),
-                "mobs": self.mobs, "st": self.st, "room": self.room, "card": self.card, "minimap": self.minimap,
+                "mobs": self.mobs, "st": self.st, "room": self.room, "card": self.card if self.card_vnum == (self.cur or {}).get("vnum") else None,
+                "minimap": self.minimap,
                 "group": self.group, "name": NAME}
 
     # ---------- карта «реж карт да»: вырезать из потока в окно игры ----------
@@ -1294,6 +1405,77 @@ class Mud:
             self.send_raw("1")
         # меню персонажа после смерти не выбираем сами: там список, и «Тадия» может оказаться не тем персонажем
 
+    @staticmethod
+    def _room_key(name):
+        return Mud.room_name_key(name)
+
+    def in_avatar_bank(self):
+        """Подтверждённая клетка банка у Аватары: «Веранда» (90001, Перекресток миров)."""
+        if self.state != "game" or not getattr(self, "cur_fresh", True):
+            return False
+        cur = self.cur or {}
+        if str(cur.get("vnum") or "") != AVATAR_BANK_VNUM:
+            return False
+        area = self._room_key(cur.get("area") or "")
+        name = self._room_key(cur.get("name") or "")
+        if not area or not name:
+            known = load_world().get(AVATAR_BANK_VNUM) or ("", "", {})
+            area = area or self._room_key(known[0])
+            name = name or self._room_key(known[1])
+        if area and area != self._room_key(AVATAR_BANK_AREA):
+            return False
+        if name and name != self._room_key(AVATAR_BANK_NAME):
+            return False
+        return True
+
+    def avatar_bank_deposit(self, coins, now=None):
+        """Вклад наличных в банке Аватары: оставить BANK_KEEP, только в подтверждённой клетке.
+        Один и тот же старый статус не повторяет команду; при балансе <= BANK_KEEP вклад не шлётся."""
+        now = time.time() if now is None else now
+        if not hasattr(self, "bank_dep"):
+            self.bank_dep = {"room": None, "coins": None, "pending": None, "at": 0.0}
+        g = self.bank_dep
+        try:
+            coins = int(coins)
+        except (TypeError, ValueError):
+            return None
+        if not self.in_avatar_bank():
+            if g.get("room") is not None:                  # ушли из клетки — следующий заход начнёт новый визит
+                g["room"] = None
+                if now - g.get("at", 0.0) >= BANK_REPEAT_GRACE:
+                    g["coins"] = None
+                    g["pending"] = None
+            return None
+        if g.get("room") != AVATAR_BANK_VNUM:
+            g["room"] = AVATAR_BANK_VNUM
+            if now - g.get("at", 0.0) >= BANK_REPEAT_GRACE:
+                g["coins"] = None
+                g["pending"] = None
+        pending = g.get("pending")
+        if pending:
+            if coins == pending["coins"]:
+                return None                                # тот же старый статус — команду не дублируем
+            if coins < pending["coins"]:
+                g["pending"] = None                        # вклад (или трата) уже отразился в статусе
+            elif now - pending["at"] < BANK_REPEAT_GRACE:
+                return None                                # команда ещё в пути — ждём новый баланс
+            else:
+                g["pending"] = None
+        if coins <= BANK_KEEP:
+            return None                                    # оставлять нечего или уже не больше 200 000
+        if coins == g.get("coins"):
+            return None                                    # этот баланс уже обработан в этом визите
+        amount = coins - BANK_KEEP
+        if amount <= 0:
+            return None
+        g["coins"] = coins
+        g["pending"] = {"coins": coins, "amount": amount, "at": now}
+        g["at"] = now
+        cmd = f"вложить {amount}"
+        self.emit("sys", f"Аватара (банк): вкладываю {amount} монет, оставляю {BANK_KEEP}.")
+        self.send_raw(cmd)
+        return cmd
+
     def on_prompt(self, p):
         if self.state == "menu":                        # снова в игре: приглашение пришло
             self.state = "game"
@@ -1301,8 +1483,11 @@ class Mud:
             self.emit("sys", "снова в игре")
         hp, mp, mv = int(p["hp"]), int(p["mp"]), int(p["mv"])
         st = dict(self.st)
+        conds = prompt_conditions(p)
+        foe = conds[-1] if len(conds) >= 2 else ("", "")      # последняя скобка — цель; перед ней «я» и, может быть, защитник
         st.update(hp=hp, mp=mp, mv=mv, exp=p["exp"], coins=int(p["coins"]), exits=p["exits"],
-                  fight=[p["foe"], p["foecond"]] if p["foe"] else None)
+                  fight=[foe[0], foe[1]] if foe[0] else None)
+        self.prompt_coins = int(p["coins"])
         self.last_prompt = time.time()
         if not getattr(self, "res_resumed", False) and NAME:       # после перезапуска клиента вернуть прежний автореск
             self.res_resumed = True
@@ -1321,15 +1506,13 @@ class Mud:
             (m.get("cols") or {}).get("Позиция", "").startswith("Сраж") for m in (self.group or {}).get("members") or [])
         fight_any = st.get("fight") or grp_fight
         self.rescue_tick(fight_any)
-        # ярость (Зорон): держится 5 раундов — обновляем раз в 10 с (4 раунда), в бою и вне боя, один таймер
-        if NAME.lower() == "зорон" and time.time() - getattr(self, "yar_t", 0) >= 10:
-            self.yar_t = time.time()
-            self.send_raw("яр х")
+        self.yar_tick()
         for k, mk in (("hp", "hpm"), ("mp", "mpm"), ("mv", "mvm")):
             st[mk] = max(st.get(mk, 0), st[k])
         if st != self.st:
             self.st = st
             self.emit("st", st)
+        self.avatar_bank_deposit(self.prompt_coins)
         if (NAME.lower() in self.DRUID and (self.cur or {}).get("area") in ZONE_AREAS
                 and time.time() - getattr(self, "look_t", 0) > LOOK_EVERY):   # смотрим комнату: есть моб — землетрясение
             self.look_t = time.time()
@@ -1395,6 +1578,11 @@ class Mud:
             return
         if clean.strip().startswith("Вы мертвы"):          # смерть: игра уходит в меню персонажа — там только выбор пункта
             self.state = "menu"
+            with self.debuff_lock:
+                self.debuff_active.clear()
+                self.debuff_cleared.clear()
+                self.debuff_confirmed.clear()
+                self.self_morph_duration = None
             self.menu_sent = False
             self.emit("sys", "Вы мертвы — выбираю «1) Войти в игру»")
             if getattr(self, "bot", {}).get("run"):
@@ -1404,6 +1592,7 @@ class Mud:
         prompt = PROMPT.match(clean)
         game_line = (clean[prompt.end():] if prompt else clean).strip()
         self.track_area_xp(game_line)
+        self.self_debuff_line(game_line)
         if self.paladin_name():
             self.paladin_urgent_line(game_line)
             self.paladin_shelter_line(clean[prompt.end():] if prompt else clean, bool(prompt))
@@ -1428,10 +1617,6 @@ class Mud:
             self.repair_arrived = self.repair_sent = time.time()
             self.send_raw("гг !чин все")
             self.emit("sys", "ремонт: дошли — «гг !чин все»")
-        if re.match(r"^Утраченное мастерство вернулось(?: к вам)?\.?$", clean.strip()):
-            self.oblivion_until = 0                       # своё (без «к Зорону») — флягу больше не пью
-            self.obl_line_t = 0
-            getattr(self, "self_aff", {}).update({"Забв": False})
         if getattr(self, "creating", False) and "должны еще" in clean:
             self.creating = False                        # +1 пока недоступен — создаём обычную сложность
             self.emit("sys", "+1 пока нельзя (нужно ещё 8 заданий) — создаю обычную область")
@@ -1440,11 +1625,9 @@ class Mud:
             self.bandage_t = 0                            # кд перевязки кончилось — можно снова при низком хп
         if "пока не можете применять это заклинание" in low:
             self.quake_guard = time.time() + 4            # кд заклинания ещё не прошёл — не бьём в стену
-        m_obl = re.match(r"^(.+?) потерял\S* часть своего мастерства", clean.strip())
+        m_obl = re.match(r"^(.+?) потерял\S* часть своего мастерства", game_line)
         if m_obl and m_obl.group(1).strip().lower() not in ("вы", NAME.lower()):
             self.afflict(self.member_by_form(m_obl.group(1).strip()) or m_obl.group(1).strip(), "забв")
-        elif m_obl:
-            self.oblivion_arm()                           # забвение на мне — строка раньше таблицы
         if (re.search(r"Вам лучше встать на ноги|Вы упали(?: и больно ударились)?\.|сбил\S* вас с ног|Вы полетели на землю", clean)
                 and time.time() >= getattr(self, "stand_t", 0)):
             self.stand_t = time.time() + 1.5
@@ -1473,10 +1656,6 @@ class Mud:
                 self.mass_pend = None
                 self.send_raw("очистить")
                 self.emit("sys", "слепоту сняли раньше нас — слово света отменил (очистить)")
-        if clean.strip().startswith("Вы потеряли часть своей жизнен") and "сил" in low:    # УД на мне («жизненой» — опечатка игры): не ждём таблицу
-            self.afflict(NAME, "укр")
-        if re.search(r"жизненн\S* сил\S* вернул", low):    # УД снят: «…жизненная сила вернулась к вам» (точная строка не записана) — цикл осв стоп
-            self.soul_until = 0
         if clean.startswith("Вы прекратили следовать") and time.time() >= getattr(self, "refollow_t", 0):
             self.refollow_t = time.time() + 15            # смерть/обрыв рвёт «след» — через 3 с идём за лидером снова
             threading.Timer(3.0, self.refollow).start()
@@ -1525,7 +1704,7 @@ class Mud:
                 self.emit("sys", "посох земли: остаток %s" % m_t.group(0))
         # каменное проклятие: столбца в «пгр» нет, поэтому ловим по строке «Мряка начал медленно превращаться в камень...»
         m_pet = re.match(r"^(?:Вы|(.+?)) (?:начал|стал)[аи]? (?:медленно )?(?:(?:превращаться|обращаться) в камень|каменеть)",
-                         clean.strip())
+                         game_line)
         if m_pet:
             who = (m_pet.group(1) or "").strip()
             if who and who.lower() not in ("вы", (NAME or "").lower()):   # себя не лечим: на Тадию свиток читает Зорон, на Зорона — Тадия
@@ -1586,6 +1765,8 @@ class Mud:
             if not clean.strip():
                 return
         # моб вошёл в комнату («Артиллерист I группы пришел с запада.») — землетрясение сразу, не ждём разбора комнаты
+        if ARRIVE.match(clean.strip()) or re.search(r"\b(?:уш[её]л[аи]?|ушли|улетел[аи]?|убежал[аи]?)\b|R\.I\.P\.", clean):
+            self.room_roster_revision += 1
         self.mob_arrived(clean)
         # таблица группы (команды гр / группа / пгр)
         if re.match(GRP_HEAD, clean):
@@ -1623,6 +1804,8 @@ class Mud:
                 and self.room_stage is None):            # игроки в комнате тоже бирюзовые — не путать с названием
             self.finish_room()
             self.room_previous = self.room
+            self.room_previous_bound = getattr(self, "room_bound", False)
+            self.room_bound = False
             self.room = {"name": clean.strip(), "desc": [], "exits": "", "items": [], "mobs": [], "cr": 0}
             self.room_stage = "desc"
             # бирюзовую строку запоминаем: если «[ Exits: …]» так и не придёт, это не комната, а проверка присутствия
@@ -1752,24 +1935,27 @@ class Mud:
             for x in members:                            # столбцы вливаем в основную таблицу, её не подменяем
                 if key(x) in by:
                     by[key(x)]["cols"].update(x["cols"])
+            self.refresh_summon_eligibility(by.values())
             return
         self.track_polymorph(getattr(self, "group", None), members)
         self.group = {"t": g["t"], "head": [w for _, w in cols[1:]], "members": members}
         self.grp_tbl_t = time.time()                     # когда таблица пришла (keep_group просит свежую)
         self.emit("group", self.group)
-        any_ukr = False
         al = getattr(self, "alias", {})                   # морф: имя зверя -> настоящее (track_polymorph по таблице)
         for x in members:
             x["real"] = al.get(re.sub(r"^\d+\s+", "", x["name"]).strip().lower()) or re.sub(r"^\d+\s+", "", x["name"]).strip()
+        self.refresh_summon_eligibility(members)
         lead = next((x for x in members if re.match(r"^1\s", x["name"])), None)   # помним текущего лидера группы
         if lead:
             self.leader_name = lead.get("real") or re.sub(r"^\d+\s+", "", lead["name"]).strip()
+        me = next((x for x in members if norm_line(NAME) == norm_line(x["real"])), None)
+        self.self_aff = ({k: self.aff_on(me["cols"].get(k))
+                          for k in ("Молч", "Холд", "Забв", "Укр", "Прокл", "Яд", "Болезнь")} if me else {})
+        if me:
+            self.sync_self_debuffs(me["cols"])
         if self.paladin_name():
             self.paladin_dispel(members)
             return
-        me = next((x for x in members if (NAME or "").lower() in x["real"].lower()), None)
-        self.self_aff = ({k: self.aff_on(me["cols"].get(k))
-                          for k in ("Молч", "Холд", "Забв", "Укр", "Прокл", "Яд", "Болезнь")} if me else {})
         muted = bool(self.self_aff.get("Молч"))                    # молчим — кастовать не можем вообще
         # забвение (забыты касты), холд (не двигаемся) и УД (режет уровень и раскачку) — сначала снимаем с себя флягой
         crippled = muted or bool(self.self_aff.get("Забв")) or bool(self.self_aff.get("Холд")) or bool(self.self_aff.get("Укр"))
@@ -1791,20 +1977,8 @@ class Mud:
             elif "зорон" in nm.lower():
                 nm = "Зорон"
             if nm.lower() == NAME.lower():                # своё состояние — в первую очередь
-                if self.self_aff.get("Укр"):
-                    self.afflict(NAME, "укр")
-                    any_ukr = True
                 if (m["cols"].get("Голод") or "").strip().upper() == "Д":
                     self.hunger_fix()
-                if self.self_aff["Забв"]:
-                    if not getattr(self, "self_obl_armed", False):
-                        self.self_obl_armed = True
-                        threading.Timer(ROUND, self.self_oblivion_check).start()
-                else:
-                    self.self_obl_armed = False
-                    self.oblivion_until = 0
-                # холд с себя не снимаем: ор от напарника (Тадия <-> Зорон) или «свободная воля» паладина
-                self.self_flask(m, members)
                 continue
             if re.match(r"^1\s", m["name"]):              # лидер всегда под номером 1; молчим — перевязка (умение) ему
                 self.leader_free(nm, m)
@@ -1838,8 +2012,6 @@ class Mud:
         if not getattr(self, "cols_logged", False) and members:
             self.cols_logged = True
             self.emit("sys", "столбцы группы: " + " ".join(w for _, w in cols[1:]))   # видно, каких дебафф-столбцов нет
-        if not any_ukr:
-            self.soul_until = 0
         # авто-призыв выключен: когда напарник уехал реколом по делам, призыв только мешает
         # self.summon_check(members)
 
@@ -1857,6 +2029,7 @@ class Mud:
         stage, self.room_stage = self.room_stage, None       # сбрасываем сразу: сбой ниже не оставит комнату «открытой» навсегда
         if stage == "desc":
             self.room = self.room_previous
+            self.room_bound = getattr(self, "room_previous_bound", False)
         if stage != "contents" and self.room_raw:            # «комната» без «[ Exits: …]» — это не комната, а строки проверки
             raw, self.room_raw = self.room_raw, []
             for txt, rcols, rraw in raw:                     # проверка приходит цветом имени комнаты — до Presence иначе не дойдёт
@@ -1866,10 +2039,10 @@ class Mud:
             self.room_seq = getattr(self, "room_seq", 0) + 1
             self.room_t = time.time()
             self.room["seq"] = self.room_seq
-            self.room["vnum"] = (self.cur or {}).get("vnum")
-            for m in self.room["mobs"]:
-                m[2] = mob_label(m[0], self.cur_zone())
-            self.emit("room", self.room)
+            bound = bool(self.cur) and self.room_matches_cur(self.room, self.cur)
+            self.room_bound = bound
+            self.room["vnum"] = (self.cur or {}).get("vnum") if bound else None
+            self.publish_room()
             if (self.cur or {}).get("vnum") == "503015" and not getattr(self, "spirit_q", False):
                 self.spirit_q = True                     # квест у духа: только когда реально зашли в его клетку
                 self.emit("sys", "беру квест у духа святыни")
@@ -1889,18 +2062,9 @@ class Mud:
         self.emit("check", chk[-6:])
         if not (self.popup_p and self.popup_p.poll() is None):       # окно поверх всех: «мол тут» / «ок»
             auto = "1" if getattr(self.presence, "last_auto", False) else "0"
+            kwargs = _hidden_popen_kwargs()
             self.popup_p = subprocess.Popen([sys.executable, "-X", "utf8", os.path.abspath(__file__), "--popup", NAME,
-                                             str(WEB_PORT), " | ".join(chk[-6:]), auto], creationflags=0x08000000)
-
-    def resolve_by_name(self, name):
-        """Строка моба в комнате по имени из карточки (карточка может быть без строки в тексте)."""
-        key = norm_line(name)
-        if not key:
-            return None
-        for mob in (self.room or {}).get("mobs") or []:
-            if key in norm_line(mob[0]):
-                return mob[0]
-        return None
+                                             str(WEB_PORT), " | ".join(chk[-6:]), auto], **kwargs)
 
     def peaceful(self, line):
         """Мирный моб (в карточке «Особенности: [Мирный]») — не враг: не бить и не кастовать по нему."""
@@ -2062,7 +2226,7 @@ class Mud:
             return
         members = (self.group or {}).get("members", [])
         row = next((m for m in members if norm_line(m.get("real", "")) == norm_line(target)), None)
-        if row and not row.get("ld") and row["cols"].get("Рядом") == "Д":
+        if kind == "Холд" and row and not row.get("ld") and row["cols"].get("Рядом") == "Д":
             self.paladin_dispel(members, urgent=True)
 
     def paladin_dispel(self, members, urgent=False):
@@ -2075,7 +2239,10 @@ class Mud:
             return
         nearby = [m for m in members if not m.get("ld") and (m is me or m["cols"].get("Рядом") == "Д")]
         active = lambda *cols: any(self.aff_on(m["cols"].get(c)) for m in nearby for c in cols)
-        priority = urgent or active("Холд", "Молч")
+        previous = getattr(self, "paladin_mute_since", {})
+        self.paladin_mute_since = {m["name"]: previous.get(m["name"], now) for m in nearby
+                                   if self.aff_on(m["cols"].get("Молч"))}
+        priority = urgent or active("Холд") or any(now - t >= ROUND for t in self.paladin_mute_since.values())
         last_kind, ready = getattr(self, "paladin_cast", (None, 0))
         if now < ready and (not priority or last_kind == "Свободная воля"):
             return
@@ -2108,7 +2275,7 @@ class Mud:
 
     def morph_try(self, m, nm):
         """Морф <= 20 с (градация <= 6): «рм» по номеру в группе. Морф дольше 20 с не трогаем (finish_group вызывает
-        только короткие). Себе не кидаем — на себе фляга (self_flask)."""
+        только короткие). Себе не кидаем — на себе фляга."""
         me = (NAME or "").lower()
         if me not in ("тадия", "зорон"):
             return
@@ -2147,49 +2314,102 @@ class Mud:
             return False
         return not any(self.aff_on(o["cols"].get(c)) for c in ("Холд", "Молч", "Забв", "Укр", "Пол"))
 
-    def self_flask(self, m, members):
-        """Своё, когда сам ничего не скастую. Фляга разрушения заклинаний (`осуш фля.раз`) = «рм» на себя — дорогая,
-        только после того, как напарник не помог за раунд (как с забвением, см. self_oblivion_check):
-        - морф <= 20 с (в морфе ни заклинаний, ни умений — справка ПОЛИМОРФ): раунд ждём «рм <номер>» от напарника,
-          потом фляга раз в раунд, пока не спадёт;
-        - молчание у Тадии (касты не уходят): раунд — перевязка/ор от Зорона (partner_free), второй раунд — перевязка
-          себе (кд 30 с), третий — фляга. Молчание у Зорона — его умения работают, снимает Тадия «ор», фляги не тратим.
-        Проклятие — не флягой, а «сп» (debuff_mass). В холде ничего не можем."""
-        if self.aff_on(m["cols"].get("Холд")):
-            return
-        now = time.time()
-        me = (NAME or "").lower()
-        ps = self.pol_secs(m)
-        if ps is not None:
-            self.poly_init = getattr(self, "poly_init", {})
-            self.poly_init.setdefault(me, ps)
-        else:
-            getattr(self, "poly_init", {}).pop(me, None)
-        morph = ps is not None and getattr(self, "poly_init", {}).get(me, ps) <= 20
-        mute = me == "тадия" and self.aff_on(m["cols"].get("Молч"))
-        if not (morph or mute):
-            self.sf_since = 0
-            return
-        self.sf_since = getattr(self, "sf_since", 0) or now
-        age = now - self.sf_since
-        if age < ROUND or now < getattr(self, "sf_t", 0):
-            return                                        # первый раунд — ждём напарника
-        self.sf_t = now + ROUND
-        if mute and not morph and age < 2 * ROUND:
-            if now >= getattr(self, "bandage_t", 0):
-                self.bandage_t = now + 30                 # кд 30 с; «Вы вновь можете использовать умение 'перевязка'» сбросит
-                self.emit("sys", "молчание: Зорон не снял за раунд — перевязка себе")
-                self.send_raw("очистить")
-                self.send_raw("вст")
-                self.send_raw("перевязка")
-            return
-        self.emit("sys", "на мне %s, за раунд не сняли — осуш фля.раз" % ("морф" if morph else "молчание"))
-        self.send_raw("очистить")
-        self.send_raw("вст")
-        self.send_raw("осуш фля.раз")
+    SELF_DEBUFFS = {
+        "Укр": ("осуш осв", 1),
+        "Забв": ("осуш фляг.раз", ROUND),
+        "Молч": ("осуш фляг.раз", ROUND),
+        "Пол": ("осуш фляг.раз", None),
+    }
+
+    def self_debuff_line(self, line):
+        text = norm_line(line)
+        for pattern, effect in (
+            (r"^вы потеряли часть своей жизнен.*сил", "Укр"),
+            (r"^вы потеряли часть своего мастерства", "Забв"),
+            (r"^вы потеряли способность разговаривать|^черное безмолвие нависло над вами", "Молч"),
+        ):
+            if re.search(pattern, text):
+                self.start_self_debuff(effect)
+                return
+        for pattern, effect in (
+            (r"^жизненная сила вернулась к вам$", "Укр"),
+            (r"^утраченное мастерство вернулось(?: к вам)?$", "Забв"),
+            (r"^черное безмолвие отступило от вас$|^вы вновь можете разговаривать", "Молч"),
+            (r"^вы перестали быть .+ и вернулись в свой настоящий облик", "Пол"),
+        ):
+            if re.search(pattern, text):
+                self.stop_self_debuff(effect)
+                return
+
+    def sync_self_debuffs(self, cols):
+        with self.debuff_lock:
+            for effect in self.SELF_DEBUFFS:
+                col = "Полиморф" if effect == "Пол" and "Пол" not in cols else effect
+                if col not in cols:
+                    continue
+                now = time.monotonic()
+                if self.aff_on(cols[col]) and cols[col] != "0":
+                    if now - self.debuff_cleared.get(effect, float("-inf")) < ROUND:
+                        continue
+                    if effect == "Пол":
+                        duration = self.pol_secs({"cols": cols})
+                        if duration is None:
+                            continue
+                        if self.self_morph_duration is None:
+                            self.self_morph_duration = duration
+                        if not 0 < self.self_morph_duration <= 20:
+                            continue
+                    self.start_self_debuff(effect)
+                    self.debuff_confirmed.add(effect)
+                else:
+                    active = self.debuff_active.get(effect)
+                    if active is None and effect == "Пол":
+                        self.self_morph_duration = None
+                    if active is not None and (effect in self.debuff_confirmed or now - active[0] >= ROUND):
+                        self.stop_self_debuff(effect)
+            self.self_aff.update(dict.fromkeys(self.debuff_active, True))
+
+    def start_self_debuff(self, effect):
+        with self.debuff_lock:
+            if effect in self.debuff_active or not self.connected or self.state != "game":
+                return
+            active = (time.monotonic(), self.sock)
+            self.debuff_active[effect] = active
+            self.self_aff = getattr(self, "self_aff", {})
+            self.self_aff[effect] = True
+            self.try_self_debuff(effect, active)
+
+    def stop_self_debuff(self, effect):
+        with self.debuff_lock:
+            self.debuff_active.pop(effect, None)
+            self.debuff_confirmed.discard(effect)
+            if effect == "Пол":
+                self.self_morph_duration = None
+            self.debuff_cleared[effect] = time.monotonic()
+            getattr(self, "self_aff", {})[effect] = False
+
+    def try_self_debuff(self, effect, active):
+        with self.debuff_lock:
+            if self.debuff_active.get(effect) is not active:
+                return
+            if not self.connected or self.state != "game" or self.sock is not active[1]:
+                self.stop_self_debuff(effect)
+                return
+            command, interval = self.SELF_DEBUFFS[effect]
+            self.send_raw("очистить")
+            self.send_raw("вст")
+            self.send_raw(command)
+            if interval is not None:
+                if effect == "Молч" and time.monotonic() - active[0] >= 2 * ROUND:
+                    if not self.oliron_ok((self.group or {}).get("members", [])) and time.time() >= getattr(self, "bandage_t", 0):
+                        self.bandage_t = time.time() + 30
+                        self.send_raw("перевязка")
+                timer = threading.Timer(interval, self.try_self_debuff, args=(effect, active))
+                timer.daemon = True
+                timer.start()
 
     def partner_free(self, nm, m):
-        """Напарник (не лидер — лидера ведёт leader_free) в холде/молчании: «ор» раз в раунд (у ор нет кд).
+        """Напарник в холде: «ор». Если молчание пережило раунд, пробуем «рм».
         Олирон в строю — мы на подсосе: даём ему раунд на «свободную волю», кастуем только если столбец не очистился.
         Перевязка (кд 30 с — потом полминуты без подстраховки) — только если сам кастовать не могу (молчу/забвение)."""
         me = (NAME or "").lower()
@@ -2201,7 +2421,8 @@ class Mud:
             return
         sa = getattr(self, "self_aff", None) or {}
         now = time.time()
-        if self.oliron_ok((self.group or {}).get("members") or []):   # паладин в группе — мы на подхвате
+        hold = self.aff_on(m["cols"].get("Холд"))
+        if not hold or self.oliron_ok((self.group or {}).get("members") or []):
             pb = getattr(self, "partner_bad", None)
             if not pb or pb[0] != nm:
                 self.partner_bad = (nm, now)
@@ -2214,10 +2435,10 @@ class Mud:
             return
         self.partner_t = now + ROUND
         if not (sa.get("Молч") or sa.get("Забв")):
-            self.emit("sys", "%s в холде/молчании — ор" % nm)
+            self.emit("sys", f"{nm}: " + ("холд — ор" if hold else "молчание осталось — рм"))
             self.send_raw("очистить")
             self.send_raw("вст")
-            self.send_raw("к осв.разу " + self.tnum(m, nm))
+            self.send_raw(("к осв.разу " if hold else "к раз.маг ") + self.tnum(m, nm))
         elif now >= getattr(self, "bandage_t", 0):
             self.bandage_t = now + 30
             self.emit("sys", "%s в холде/молчании, я кастовать не могу — перевязка" % nm)
@@ -2278,7 +2499,7 @@ class Mud:
         self.mass_pend = (pick[0], now)
 
     def leader_free(self, nm, m):
-        """Лидер (№1 в группе) в холде или молчании дольше раунда (2.5 с) — «ор» ему: он не шлёт команды через фк, группа тупит.
+        """Лидер (№1 в группе): «ор» от холда, «рм» от молчания, если оно осталось.
         Тадия первая, Зорон — резерв на раунд позже (окна не связаны: второй просто видит чистый столбец и молчит)."""
         me = (NAME or "").lower()
         if me not in ("тадия", "зорон") or m.get("ld"):
@@ -2309,10 +2530,11 @@ class Mud:
             self.send_raw("вст")
             self.send_raw("перевязка " + self.tnum(m, nm))
             return
-        self.emit("sys", "лидер %s в холде/молчании — ор" % nm)
+        hold = self.aff_on(m["cols"].get("Холд"))
+        self.emit("sys", f"лидер {nm}: " + ("холд — ор" if hold else "молчание осталось — рм"))
         self.send_raw("очистить")
         self.send_raw("вст")
-        self.send_raw("к осв.разу " + self.tnum(m, nm))   # по номеру: у морфа имя другое, номер тот же
+        self.send_raw(("к осв.разу " if hold else "к раз.маг ") + self.tnum(m, nm))
 
     def flask_target(self, name, row=None):
         partner = {"тадия": "зорон", "зорон": "тадия"}.get((NAME or "").lower())
@@ -2324,15 +2546,13 @@ class Mud:
         return bool(row and not row.get("ld") and not self.aff_on(row["cols"].get("Холд")))
 
     def afflict(self, name, kind, late=False):
-        """То, что снимаем всегда, при любом Олироне: КП — свиток на согрупника, УД — микстура на себе, забвение — рм
-        на согрупника (на себе — фляга, self_oblivion_check). Остальное — debuff_mass, leader_free, morph_try, self_flask."""
-        if kind == "забв" and (NAME or "").lower() in (name or "").lower():
-            return                                        # с себя рм не снять: снимает напарник (Тадия <-> Зорон)
+        """КП и забвение на согрупнике."""
+        if norm_line(name) == norm_line(NAME):
+            return
         key = (name.lower(), kind)
         now = time.time()
-        # КП и забвение на третьем: Тадия сразу, Зорон — резервом через раунд, если подтверждения снятия («заполнила…»,
-        # «мастерство вернулось…») за это время не пришло; без этого оба клиента жгли бы по свитку/рм на одну цель
-        if kind in ("камен", "забв") and not late and (NAME or "").lower() == "зорон" and "тади" not in name.lower():
+        # Забвение на третьем: Тадия сразу, Зорон резервом через раунд.
+        if kind == "забв" and not late and (NAME or "").lower() == "зорон" and "тади" not in name.lower():
             pend = getattr(self, "stag_pend", None)
             if pend is None:
                 pend = self.stag_pend = set()
@@ -2353,89 +2573,16 @@ class Mud:
         self.aff_t[key] = now
         self.emit("sys", f"аффект: {kind} у {name} — снимаю")
         if kind == "камен":
-            if (NAME or "").lower() in (name or "").lower():
-                return                                    # своё КП снимет свиток сам через минуту
             self.send_raw("очистить")
             self.send_raw("вст")
             self.send_raw("зач камней " + name)          # свиток заклинателя камней — на согрупника
-        elif kind == "укр":
-            self.soul_until = time.time() + 50
-            self.soul_cmd = "осуш ми.освоб"              # УД снимается микстурой освобождения
-            if not getattr(self, "soul_busy", False):     # один цикл на персонажа: повторный вызов только продлевает
-                self.soul_busy = True
-                threading.Thread(target=self.soul_loop, daemon=True).start()
         elif kind == "забв":
-            if self.flask_target(name) and (self.st.get("fight") or self.self_aff.get("Забв") or self.self_aff.get("Укр")):
+            if self.flask_target(name) and (self.st.get("fight") or getattr(self, "self_aff", {}).get("Забв") or getattr(self, "self_aff", {}).get("Укр")):
                 self.send_raw("ск " + name.lower() + " !осуш фляг.раз")
                 return
             self.send_raw("очистить")
             self.send_raw("вст")
-            self.send_raw("к раз.маг " + name)            # если за раунд не сняли — сам пьёт флягу (см. self_oblivion_check)
-
-    def soul_loop(self):
-        """Украдена душа: «очистить; осуш ми.освоб» раз в секунду (правило пользователя 15.11), пока не придёт
-        «жизненная сила вернулась» (soul_until = 0) или не кончатся 50 с. Микстура 90%: в среднем 1.1 штуки, предела по числу нет.
-        shortcut: пауза 1 с — задержки у микстуры нет (слова пользователя 24.11), точное значение проверить в игре."""
-        try:
-            first = True
-            while time.time() < getattr(self, "soul_until", 0):
-                self.send_raw("очистить")                 # очередь пуста, микстура встаёт первой, лишние не копятся
-                if first:
-                    self.send_raw("вст")
-                    first = False
-                self.send_raw(getattr(self, "soul_cmd", "осуш ми.освоб"))
-                end = time.time() + 1.0
-                while time.time() < end and time.time() < getattr(self, "soul_until", 0):
-                    time.sleep(0.1)
-            self.send_raw("очистить")                     # сбросить недопитые микстуры из очереди
-            self.emit("sys", "душа вернулась (или 50 с) — осв больше не осушаю")
-        finally:
-            self.soul_busy = False
-
-    def oblivion_arm(self):
-        """Забвение на мне (строка «Вы потеряли часть своего мастерства»): через раунд проверяем, снял ли напарник рм."""
-        if not getattr(self, "self_obl_armed", False):
-            self.self_obl_armed = True
-            self.obl_line_t = time.time()
-            threading.Timer(ROUND, self.self_oblivion_check).start()
-
-    def self_oblivion_check(self):
-        """Своё забвение: напарник кидает рм сразу; если за раунд не сняли — «очистить; вст; осуш фля.раз» раз в раунд,
-        пока мастерство не вернётся (строка «Утраченное мастерство вернулось…» или столбец «Забв» чистый)."""
-        sa = getattr(self, "self_aff", None) or {}
-        if not sa.get("Забв") and time.time() - getattr(self, "obl_line_t", 0) > 2 * ROUND:
-            self.self_obl_armed = False                   # ни таблица, ни свежая строка забвения не подтверждают
-            return
-        self.emit("sys", "забвение не сняли за раунд — осуш фля.раз")
-        self.oblivion_until = time.time() + 60
-        if not getattr(self, "obl_busy", False):
-            self.obl_busy = True
-            threading.Thread(target=self.oblivion_loop, daemon=True).start()
-
-    def drink_oblivion_flask(self):
-        sa = getattr(self, "self_aff", {})
-        if sa.get("Холд") or sa.get("Укр"):
-            return
-        now = time.time()
-        if not sa.get("Забв") and now - getattr(self, "obl_line_t", 0) > 2 * ROUND:
-            return
-        if now < getattr(self, "obl_flask_at", 0):
-            return
-        self.obl_flask_at = now + ROUND
-        self.send_raw("осуш фляг.раз")
-
-    def oblivion_loop(self):
-        try:
-            while time.time() < getattr(self, "oblivion_until", 0):
-                if time.time() >= getattr(self, "obl_flask_at", 0):
-                    self.drink_oblivion_flask()
-                end = time.time() + ROUND
-                while time.time() < end and time.time() < getattr(self, "oblivion_until", 0):
-                    time.sleep(0.1)
-            self.emit("sys", "забвение: мастерство вернулось, флягу больше не пью")
-        finally:
-            self.obl_busy = False
-            self.self_obl_armed = False
+            self.send_raw("к раз.маг " + name)
 
     def partner_in_group(self):
         partner = "зорон" if NAME.lower() == "тадия" else "тадия"
@@ -2462,10 +2609,8 @@ class Mud:
         if near == "Н":
             if not getattr(self, "notnear_since", 0):
                 self.notnear_since = now
-            elif now - self.notnear_since > 5:           # рядом Н дольше 5 с — зовём (без ограничения повторов)
-                self.summon_t = now
-                self.send_raw("к призыв " + partner)
-                self.emit("sys", f"{partner} рядом Н — призываю")
+            elif now - self.notnear_since > 5:
+                self.summon_once(partner)
         else:
             self.notnear_since = 0
 
@@ -2478,45 +2623,93 @@ class Mud:
                 out.append(nm)
         return out
 
-    def summon_far(self):
-        """Алиас «сумм»: «к призыв <имя>» всем, у кого в таблице группы «Рядом: Н» (себя и питомцев не зовём).
+    @staticmethod
+    def summon_member_name(member):
+        return re.sub(r"^\s*\d+\*?\s*", "", member.get("real") or member["name"]).replace("*", "").strip()
 
-        Если в группе Карис — призываем снизу таблицы (её клиент зовёт сверху), чтобы не дублировать друг друга.
-        """
+    def karis_in_group(self):
+        return any(norm_line(self.summon_member_name(m)) == "карис"
+                   for m in (self.group or {}).get("members", []))
+
+    def refresh_summon_eligibility(self, members):
+        called = getattr(self, "summoned_far", None)
+        if called:
+            called.difference_update(norm_line(self.summon_member_name(m)) for m in members
+                                     if m["cols"].get("Рядом", "").strip().upper() == "Д")
+
+    def summon_targets(self, members):
+        """Делим полный состав: изменение «Рядом» не меняет владельца цели."""
+        roster = {}
+        for member in members:
+            name = self.summon_member_name(member)
+            if name and name[0].isupper() and not member.get("ld"):
+                roster.setdefault(norm_line(name), (name, member))
+        numbered = [(re.match(r"^\s*(\d+)", member["name"]), key) for key, (_, member) in roster.items()]
+        if all(match for match, _ in numbered):
+            order = [key for _, key in sorted((int(match[1]), key) for match, key in numbered)]
+        else:
+            order = sorted(roster)  # одинаковый порядок в двух окнах, даже если «гр» пришла без номеров
+        me = norm_line(NAME or "")
+        mains = {"тадия", "зорон"}
+        if me in mains and mains <= roster.keys():
+            ordinary = [key for key in order if key not in mains]
+            half = (len(ordinary) + 1) // 2
+            owned = set(ordinary[:half] if me == "зорон" else ordinary[half:])
+            owned.update(mains - {me})  # одного из мейнов может призвать только другой
+            order = [key for key in order if key in owned]
+        if me == "тадия":
+            order.reverse()
+        called = getattr(self, "summoned_far", set())
+        return [roster[key][0] for key in order if key != me and key not in called
+                and roster[key][1]["cols"].get("Рядом", "").strip().upper() == "Н"]
+
+    def summon_far(self):
         members = (self.group or {}).get("members") or []
         if not members:
             self.emit("sys", "сумм: таблицы группы нет — сначала «гр»")
             return
+        if self.karis_in_group():
+            self.emit("sys", "сумм: Карис в группе, призыв за ней")
+            return
         if not any("Рядом" in m["cols"] for m in members):
             self.emit("sys", "сумм: в таблице группы нет столбца «Рядом» — сделайте «гр»")
             return
-        far = []
-        for m in members:
-            nm = re.sub(r"^\d+\*?\s*", "", m["name"]).replace("*", "").strip()
-            if not nm or nm[:1].islower() or (NAME or "").lower() in nm.lower():
-                continue                                   # питомцы (со строчной) и сам — не призываем
-            if (m["cols"].get("Рядом") or "").strip().upper() == "Н":
-                far.append(nm)
-        if not far:
-            self.emit("sys", "сумм: все рядом, призывать некого")
-            return
         if getattr(self, "summon_busy", False):
-            self.emit("sys", "сумм: уже призываю, подождите")
             return
-        with_karis = any(nm.lower() == "карис" for nm in self.group_names())
-        if with_karis:
-            far.reverse()                                  # Карис в группе: она зовёт сверху, мы снизу
+        far = self.summon_targets(members)
+        if not far:
+            self.emit("sys", "сумм: нет новых целей для призыва")
+            return
         self.summon_busy = True
-        self.emit("sys", "сумм: призываю %s — %s" % ("снизу" if with_karis else "сверху", ", ".join(far)))
+        direction = "снизу" if norm_line(NAME or "") == "тадия" else "сверху"
+        self.emit("sys", f"сумм: призываю {direction} — " + ", ".join(far))
         threading.Thread(target=self.summon_loop, args=(far,), daemon=True).start()
 
+    def summon_once(self, name):
+        key = norm_line(name)
+        if self.state != "game" or self.karis_in_group():
+            return
+        members = (self.group or {}).get("members", [])
+        target = next((m for m in members if norm_line(self.summon_member_name(m)) == key), None)
+        if not target or target.get("ld") or target["cols"].get("Рядом", "").strip().upper() != "Н":
+            return
+        with self.lock:
+            if not hasattr(self, "summoned_far"):
+                self.summoned_far = set()
+            if key in self.summoned_far:
+                return
+            self.summoned_far.add(key)
+        self.send_raw("к призыв " + name)
+
     def summon_loop(self, names):
-        """Призыв по одному с паузой ~1,6 с: подряд игра касты не принимает."""
+        """Перед каждым кастом сверяем текущую группу и призываем только один раз."""
         try:
-            for i, nm in enumerate(names):
+            for i, name in enumerate(names):
                 if i:
                     time.sleep(1.6)
-                self.send_raw("к призыв " + nm)
+                if self.karis_in_group():
+                    return
+                self.summon_once(name)
         finally:
             self.summon_busy = False
 
@@ -2540,7 +2733,7 @@ class Mud:
                 continue
             # моб — только строка существа («… стоит/летает … здесь/тут») или строка из карточек; события
             # («Вам лучше встать на ноги!», «Зорон замотал головой…», название клетки) в список попадают, но это не мобы
-            if not ((len(m) > 2 and m[2]) or mob_label(line) or MOB_POSE.search(core)):
+            if not ((len(m) > 2 and m[2]) or mob_label(line, self.cur_zone()) or MOB_POSE.search(core)):
                 continue                                     # моб = есть подпись из карточки или строка существа «… здесь/тут»
             out.append(m)
         return out
@@ -2567,11 +2760,9 @@ class Mud:
             return
         partner = "зорон" if (NAME or "").lower() == "тадия" else "тадия"
         t0 = time.time()
-        self.bot_say("напарник не рядом — зову и жду (до %d с)" % limit)
+        self.bot_say("напарник не рядом — жду до %d с" % limit)
         while st.get("run") and time.time() - t0 < limit:
-            if time.time() >= getattr(self, "summon_t", 0):
-                self.summon_t = time.time() + 5
-                self.send_raw("к призыв " + partner)
+            self.summon_once(partner)
             time.sleep(1.0)
             if self.partner_near() is not False:
                 self.bot_say("напарник снова рядом")
@@ -2883,25 +3074,6 @@ class Mud:
         return False
 
     # ---------- автоосмотр незнакомых мобов ----------
-    def zone_cards(self, zone):
-        """Строки мобов, для которых карточка уже есть ИМЕННО в этой зоне (карточки других зон не в счёт).
-
-        Кроме game.db учитываем строки из карточки_мобов.csv и mob_lines: в базе на «зона+имя» одна строка,
-        а у моба бывают разные описания («кружит над вами» / «сидит здесь, сражается…»), и подпись в комнате
-        берётся из CSV — иначе осматривали бы моба, у которого уже видно имя/профу/уровень.
-        """
-        zone = zone or ""
-        lines = set()
-        try:
-            c = db()
-            lines |= {norm_line(r[0]) for r in c.execute("select room from mob_cards where zone=?", (zone,)) if r[0]}
-            lines |= {norm_line(r[0]) for r in c.execute("select line from mob_lines where zone=?", (zone,)) if r[0]}
-            c.close()
-        except Exception:
-            pass
-        lines |= csv_zone_lines().get(zone.strip().lower(), set())
-        return {x for x in lines if x}
-
     def cur_zone(self):
         """Зона текущей комнаты: из MSDP, а если после переподключения его ещё нет — по vnum из живой карты/базы."""
         cur = self.cur or {}
@@ -2919,51 +3091,137 @@ class Mud:
                 if r and r[0]:
                     return r[0]
             except Exception:
-                pass
+                    pass
         return ""
 
-    def queue_unknown(self, mobs):
-        zone = self.cur_zone()
-        if not zone:                                    # только что переподключились — MSDP ещё не пришёл
-            n = int(getattr(self, "_unk_tries", 0) or 0)
-            if n < 3:
-                self._unk_tries = n + 1
-                threading.Timer(2.0, lambda: self.queue_unknown(mobs)).start()
+    @staticmethod
+    def room_name_key(name):
+        return re.sub(r"\s+", " ", (name or "").strip().lower().replace("ё", "е"))
+
+    @staticmethod
+    def room_exit_dirs(exits):
+        """Направления выходов из строки комнаты «S W» или словаря MSDP/карты."""
+        if isinstance(exits, dict):
+            return {str(k).strip().upper()[:1] for k in exits if str(k).strip().upper()[:1] in DIRW}
+        return {x for x in re.findall(r"[A-Za-z]+", str(exits or "").upper()) if x in DIRW}
+
+    def cur_room_signature(self, cur):
+        """Название и выходы клетки из MSDP; если их нет в cur — из уже известной карты по vnum."""
+        cur = cur or {}
+        name = cur.get("name") or ""
+        exits = cur.get("exits") or {}
+        if (not name or not exits) and cur.get("vnum"):
+            known = load_world().get(str(cur["vnum"]))
+            if known:
+                name = name or known[1] or ""
+                exits = exits or known[2] or {}
+        return name, exits
+
+    def room_matches_cur(self, room, cur=None):
+        """Похожа ли разобранная комната на клетку из MSDP: явное расхождение названия/выходов — нет."""
+        if not room or not cur:
+            return False
+        cn, cex = self.cur_room_signature(cur)
+        rn = room.get("name") or ""
+        if cn and rn and self.room_name_key(cn) != self.room_name_key(rn):
+            return False
+        cdirs, rdirs = self.room_exit_dirs(cex), self.room_exit_dirs(room.get("exits"))
+        if cdirs and rdirs and cdirs != rdirs:
+            return False
+        return True
+
+    def room_zone(self):
+        """Зона для подписи снимка: только если он привязан к текущей клетке, а не к старой/чужой зоне."""
+        if not getattr(self, "room_bound", False) or not self.room:
+            return ""
+        cur = self.cur or {}
+        rv, cv = self.room.get("vnum"), cur.get("vnum")
+        if rv is not None and cv is not None and str(rv) != str(cv):
+            return ""
+        return self.cur_zone()
+
+    def room_mob(self, line, color):
+        core = norm_line(line)
+        if not (color == "b5" or MOB_POSE.search(core)):
+            return False
+        if len(core) < 6 or line.lstrip().startswith(("[", "-", "Имя")) or "#####" in line or "¦" in line:
+            return False
+        if re.match(r"^\s*\(очарован", line, re.I):
+            return False
+        identity = mob_identity(line) or core
+        for member in (self.group or {}).get("members", []):
+            name = norm_line(re.sub(r"^\d+\s+", "", member["name"]))
+            if name and re.search(r"(?<![а-яё])" + re.escape(name) + r"(?![а-яё])", identity):
+                return False
+        return not re.search(r"\s[А-ЯЁ][а-яё]+(?:,| (?:стоит|сидит|летает|отдыхает|спит|лежит|сражается)\b)", line)
+
+    def publish_room(self, only_changed=False):
+        before = None
+        if only_changed:
+            before = (self.room.get("vnum"), [m[2] for m in self.room["mobs"]],
+                      list(self.room.get("mob_positions") or []))
+        zone = self.room_zone()
+        visible = []
+        for mob in self.room["mobs"]:
+            line, color, _, pos = mob
+            candidate = self.room_mob(line, color)
+            mob[2] = mob_label(line, zone) if candidate else None
+            if candidate:
+                visible.append(pos)
+        self.room["mob_positions"] = visible
+        after = (self.room.get("vnum"), [m[2] for m in self.room["mobs"]], list(visible))
+        changed = before is None or before != after
+        if changed:
+            self.emit("room", self.room)
+        return changed
+
+    def sync_room_with_msdp(self):
+        """MSDP пришёл позже описания комнаты: переподписать тот же снимок без finish_room и боевой автоматики.
+        Старый снимок при переходе в другую клетку не трогаем — его подпись остаётся от прежней клетки."""
+        room = self.room
+        if not room or self.room_stage is not None:
+            return False
+        cur = self.cur or {}
+        vn = cur.get("vnum")
+        if vn is None or str(vn) == "":
+            return False
+        vn = str(vn)
+        bound_v = room.get("vnum")
+        if getattr(self, "room_bound", False) and bound_v is not None and str(bound_v) != vn:
+            return False                                  # уже подписан другой vnum — это переход, ждём новое описание
+        if not self.room_matches_cur(room, cur):
+            return False
+        if not getattr(self, "room_bound", False) or bound_v is None or str(bound_v) != vn:
+            room["vnum"] = vn
+        self.room_bound = True
+        return self.publish_room(only_changed=True)
+
+    def queue_unknown(self, mobs, retries=3):
+        with self.look_lock:
+            room = self.room
+            if not self.autolook or not room or room["mobs"] is not mobs or room.get("vnum") != (self.cur or {}).get("vnum"):
                 return
-            self._unk_tries = 0
-        else:
-            self._unk_tries = 0
-        if not (self.group or {}).get("members") and time.time() - getattr(self, "t_conn", 0) < 20:
-            return                                       # только вошли, таблицы группы ещё нет — своих не отличить от мобов
-        self.look_queue = []
-        # нумерация как в BotCore/MudParse.js: существа в комнате с 2 (1 — ты сам), игроки и чармисы тоже занимают номер;
-        # слово из строки не годится — «Темный всадник сеет чуму» в карточке «Сеятель чумы»
-        gnames = [re.sub(r"^\d+\s+", "", m["name"]).lower() for m in (self.group or {}).get("members", [])]
-        for line, _c, _l, pos in mobs:
-            if line.lstrip().startswith("["):
-                continue                                     # подсказка зоны/служебная строка — не существо
-            if "#####" in line or "¦" in line or line.strip().startswith(("-", "Имя")):
-                continue                                     # таблица группы/линейка — не существо (раньше шли «смотреть 20.»)
-            if re.match(r"^\s*\(очарован", line, re.I):
-                continue                                     # чармис согрупника — не осматриваем (было: «Тадия посмотрела на драколича» без конца)
-            if any(n and re.search(r"(?<![а-яё])" + re.escape(n) + r"(?![а-яё])", line.lower()) for n in gnames):
-                continue                                     # свои из группы (по таблице пгр), в т.ч. без расы в строке: «Мряка летает здесь»
-            core = re.sub(r"\s*\(.*?\)|\s*\.\.\..*$", "", line).strip()
-            # игрок: «Орчиха Кимпи стоит здесь», «Подгорный гном Дакус летает здесь» — имя с большой буквы не в начале
-            if re.search(r"\s[А-ЯЁ][а-яё]+(,| (стоит|сидит|летает|отдыхает|спит|лежит|сражается)\b)", core) and "здесь" in core:
-                continue
-            if len(core) < 6:
-                continue                                 # обрывок строки («Фа») — не существо
-            nl = norm_line(line)
-            if _l or mob_label(line, zone):
-                continue                                 # пропуск только при наличии карточки, а не знакомой строки
-            if self.looking and norm_line(self.looking[0][0]) == nl:
-                continue
-            if nl and nl not in self.not_enemy and time.time() - self.look_skip.get(nl, 0) > (4 if self.nocard.get(nl) == 1 else 300):
-                self.look_queue.append(("смотреть %d." % (pos + 2), line))
-        if self.look_queue:
-            self.emit("sys", "Незнакомых мобов: %d — осматриваю." % len(self.look_queue))
-        self.pump_look()
+            zone = self.cur_zone()
+            if not zone:
+                if retries:
+                    threading.Timer(2.0, self.queue_unknown, args=(mobs, retries - 1)).start()
+                return
+            if not (self.group or {}).get("members") and time.time() - getattr(self, "t_conn", 0) < 20:
+                return
+            self.look_queue = []
+            for line, color, label, pos in mobs:
+                if not self.room_mob(line, color):
+                    continue
+                nl = norm_line(line)
+                if label or mob_label(line, zone):
+                    continue                                 # пропуск только при наличии карточки, а не знакомой строки
+                if self.looking and norm_line(self.looking[0][0]) == nl:
+                    continue
+                if nl and nl not in self.not_enemy and time.time() - self.look_skip.get(nl, 0) > (4 if self.nocard.get(nl) == 1 else 300):
+                    self.look_queue.append((pos, line))
+            if self.look_queue:
+                self.emit("sys", "Незнакомых мобов: %d — осматриваю." % len(self.look_queue))
+            self.pump_look()
 
     def look_failed(self, line):
         """Осмотр не дал карточки: со 2-го раза подряд строка перестаёт быть врагом (hostile_mobs). Строки с известной карточкой — никогда."""
@@ -2979,114 +3237,129 @@ class Mud:
     def pump_look(self):
         """По одному «смотреть»: следующий уходит сразу, как пришла карточка (или через 2 с без неё). Пачкой нельзя: стоит
         одной карточке не прийти — все следующие записываются под чужими строками."""
-        if self.looking and time.time() - self.looking[0][1] > 3:        # карточки нет (игрок, моб ушёл)
-            line = self.looking.popleft()[0]
-            self.look_skip[norm_line(line)] = time.time()
-            self.emit("sys", f"Осмотр не дал карточки: {line[:50]}")
-            self.look_failed(line)
-        if self.looking or not self.look_queue or not self.autolook:
-            return
-        vnum = (self.cur or {}).get("vnum")
-        room = self.room or {}
-        if room.get("vnum") and room["vnum"] != vnum:
-            self.look_queue.clear()
-            return
-        zone = self.cur_zone()
-        while self.look_queue:
-            _, line = self.look_queue.pop(0)
-            key = norm_line(line)
-            mob = next((m for m in room.get("mobs", []) if norm_line(m[0]) == key), None)
-            if not mob or mob[2] or mob_label(line, zone):
-                continue
-            cmd = "смотреть %d." % (mob[3] + 2)
-            self.looking.append((line, time.time(), vnum, zone))
-            self.emit("echo", f"{cmd}   (автоосмотр: {line.split('...')[0][:50]})")
-            self.send_raw(cmd)
-            threading.Timer(3.1, self.pump_look).start()
-            return
+        with self.look_lock:
+            if self.looking and time.time() - self.looking[0][1] > 3:        # карточки нет (игрок, моб ушёл)
+                line, _, origin, zone, _, _, _ = self.looking.popleft()
+                if origin == (self.cur or {}).get("vnum") and zone == self.cur_zone():
+                    self.emit("sys", f"Осмотр не дал карточки: {line[:50]}")
+                    self.look_failed(line)
+            if self.look_req and time.time() - self.look_req[1] >= 3:
+                self.look_req = None
+            if self.looking or self.look_req or not self.look_queue or not self.autolook:
+                return
+            vnum = (self.cur or {}).get("vnum")
+            room = self.room or {}
+            if self.room_stage:
+                return
+            if room.get("vnum") != vnum:
+                self.look_queue.clear()
+                return
+            zone = self.cur_zone()
+            while self.look_queue:
+                pos, line = self.look_queue.pop(0)
+                key = norm_line(line)
+                mob = next((m for m in room.get("mobs", []) if m[3] == pos and norm_line(m[0]) == key), None)
+                if not mob or mob[2] or mob_label(line, zone):
+                    continue
+                cmd = "смотреть %d." % (mob[3] + 2)
+                self.looking.append((line, time.time(), vnum, zone, room.get("seq"), pos, self.room_roster_revision))
+                self.emit("echo", f"{cmd}   (автоосмотр: {line.split('...')[0][:50]})")
+                self.send_raw(cmd)
+                threading.Timer(3.1, self.pump_look).start()
+                return
 
     def finish_card(self):
-        if self.card_lines is None:
-            return
-        ls, self.card_lines = self.card_lines, None
-        m = MOBHEAD.match(ls[0])
-        if not m:
-            return
-        card = {"name": m[1], "level": int(m[2]), "cls": m[3], "flags": [], "hp": "", "mana": "", "skills": "",
-                "desc": [], "race": "", "cond": ""}
-        for s in ls[1:]:
-            t = s.strip()
-            if t.startswith("Особенности:"):
-                card["flags"] = re.findall(r"\[([^\]]+)\]", t)
-            elif t.startswith("Хиты:"):
-                h = re.search(r"Хиты: (\d+)/(\d+)", t)
-                mm = re.search(r"мана: (\d+)/(\d+)", t)
-                card["hp"] = [int(h[1]), int(h[2])] if h else ""
-                card["mana"] = [int(mm[1]), int(mm[2])] if mm else ""
-            elif t.startswith("Навыки:"):
-                card["skills"] = t[7:].strip()
-            elif t.startswith("Вы видите перед собой"):
-                card["race"] = t[21:].strip(" .")
-            elif "состояни" in t:
-                card["cond"] = t
-            elif t:
-                card["desc"].append(t)
-        card["desc"] = " ".join(card["desc"])
-        self.card = card
-        self.emit("card", card)
-        # строку моба берём из автоосмотра, из ручного «см …» или из самой карточки
-        line = None
-        auto = bool(self.looking)
-        if auto:
-            observed, _, vnum, zone = self.looking.popleft()
-            if vnum == (self.cur or {}).get("vnum") and zone == self.cur_zone():
-                desc = norm_line(card["desc"])
-                name = norm_line(card["name"])
-                key = norm_line(observed)
-                if key and (key in desc or (name and re.match(re.escape(name) + r"(?![а-яё])", key))):
-                    line = observed
-                else:
-                    # В бою карточка может описывать моба иначе. Сравниваем независимую строку из ответа.
-                    reply_line = card_room_line(ls)
-                    if reply_line and norm_line(reply_line) == key:
-                        line = observed
-            if not line:
-                self.emit("sys", f"Карточка {card['name']}: автоосмотр не подтвердил строку моба")
-                threading.Timer(0.05, self.pump_look).start()
+        with self.look_lock:
+            if self.card_lines is None:
                 return
-        else:
-            rq = getattr(self, "look_req", None)
-            if rq and time.time() - rq[1] < 20 and rq[2] == (self.cur or {}).get("vnum"):
-                line = self.resolve_look(rq[0])
+            ls, self.card_lines = self.card_lines, None
+            m = MOBHEAD.match(ls[0])
+            if not m:
+                return
+            card = {"name": m[1], "level": int(m[2]), "cls": m[3], "flags": [], "hp": "", "mana": "", "skills": "",
+                    "desc": [], "race": "", "cond": ""}
+            for s in ls[1:]:
+                t = s.strip()
+                if t.startswith("Особенности:"):
+                    card["flags"] = re.findall(r"\[([^\]]+)\]", t)
+                elif t.startswith("Хиты:"):
+                    h = re.search(r"Хиты: (\d+)/(\d+)", t)
+                    mm = re.search(r"мана: (\d+)/(\d+)", t)
+                    card["hp"] = [int(h[1]), int(h[2])] if h else ""
+                    card["mana"] = [int(mm[1]), int(mm[2])] if mm else ""
+                elif t.startswith("Навыки:"):
+                    card["skills"] = t[7:].strip()
+                elif t.startswith("Вы видите перед собой"):
+                    card["race"] = t[21:].strip(" .")
+                elif "состояни" in t:
+                    card["cond"] = t
+                elif t:
+                    card["desc"].append(t)
+            card["desc"] = " ".join(card["desc"])
+            vnum = (self.cur or {}).get("vnum")
+            self.card, self.card_vnum = card, vnum
+            self.emit("card", card)
+            zone = self.cur_zone()
+            reply_line = card_room_line(ls)
+            manual = self.look_req
+            manual_line = manual[0] if manual and manual[2:] == (vnum, zone) else None
+            line = None
+            if self.looking:
+                observed, sent, origin, origin_zone, seq, pos, revision = self.looking[0]
+                same_cell = (origin, origin_zone) == (vnum, zone)
+                room = self.room or {}
+                roster = room.get("mobs", [])
+                # При неизменном списке существ числовая цель связывает ответ даже с другим именем.
+                stable_target = (not manual and not self.room_stage and time.time() - sent < 3
+                                 and room.get("seq") == seq and self.room_roster_revision == revision
+                                 and any(m[3] == pos and m[0] == observed for m in roster)
+                                 and not any(norm_line(m[0]) != norm_line(observed) and card_matches(m[0], card, reply_line)
+                                             for m in roster))
+                if same_cell and (card_matches(observed, card, reply_line) or stable_target):
+                    self.looking.popleft()
+                    line = observed
+                elif manual_line and card_matches(manual_line, card, reply_line):
+                    self.look_req = None
+                    line = manual_line
+                elif not manual:
+                    self.looking.popleft()
+                    if (origin, origin_zone) != (vnum, zone):
+                        threading.Timer(0.05, self.pump_look).start()
+                        return
+            elif manual:
                 self.look_req = None
-        if not line:
-            line = card_room_line(ls)
-        if line:
-            self.nocard.pop(norm_line(line), None)         # карточка пришла — это моб, возвращаем в враги
-            self.not_enemy.discard(norm_line(line))
-        if line and not auto:                             # ручной осмотр дополнительно сверяем со строкой в комнате
-            d = norm_line(card["desc"])
-            key, name = norm_line(line), norm_line(card["name"])
-            if key not in d and not (name and re.match(re.escape(name) + r"(?![а-яё])", key)):
-                alt = next((e for e in list(self.looking) if norm_line(e[0]) in d), None)
-                if alt:
-                    self.looking.remove(alt)
-                    line = alt[0]
+                if manual[2:] != (vnum, zone):
+                    threading.Timer(0.05, self.pump_look).start()
+                    return
+                if manual_line and card_matches(manual_line, card, reply_line):
+                    line = manual_line
+            line = line or reply_line
+            if not zone or not line:
+                self.emit("sys", f"Карточка {card['name']}: не удалось подтвердить зону или строку моба.")
+            else:
+                aliases = [line]
+                if reply_line and reply_line != line:
+                    aliases.append(reply_line)
+                try:
+                    save_card(card, aliases, zone, vnum)
+                except sqlite3.Error as e:
+                    self.emit("sys", f"Карточку {card['name']} не удалось записать в базу: {e}")
+                except OSError as e:
+                    self.emit("sys", f"Карточка {card['name']} записана в базу, ошибка записи CSV: {e}")
+                    self.card_saved(aliases, zone)
                 else:
-                    line = self.resolve_by_name(card["name"])
-                    if not line:
-                        self.emit("sys", f"Карточка {card['name']}: строка моба не совпала — не записываю")
-        if line:
-            try:
-                save_card(card, line, self.cur)
-                self.emit("sys", f"Карточка записана: {card['name']} (ур. {card['level']}, {card['cls']}).")
-                if self.room:                          # окно «Комната и моб» перерисовать: у нового моба теперь есть подпись
-                    for mob in self.room["mobs"]:
-                        mob[2] = mob_label(mob[0], self.cur_zone())
-                    self.emit("room", self.room)
-            except OSError as e:
-                self.emit("sys", f"Карточку не записал: {e}")
+                    self.emit("sys", f"Карточка записана: {card['name']} (ур. {card['level']}, {card['cls']}).")
+                    self.card_saved(aliases, zone)
             threading.Timer(0.05, self.pump_look).start()
+
+    def card_saved(self, aliases, zone):
+        for line in aliases:
+            key = norm_line(line)
+            self.nocard.pop(key, None)
+            self.not_enemy.discard(key)
+        if self.room and not self.room_stage and self.room.get("vnum") == (self.cur or {}).get("vnum"):
+            self.publish_room()
+        self.emit("mob_card_saved", zone)
 
     def resolve_look(self, arg):
         """«см 3.» / «см монах» -> строка моба в текущей комнате (для записи карточки)."""
@@ -3121,6 +3394,7 @@ class Mud:
     def on_msdp(self, payload):
         d = msdp_parse(payload)
         room = d.get("ROOM")
+        room_updated = False
         if isinstance(room, dict) and room.get("VNUM"):
             ex = {}
             for k, v in (room.get("EXITS") or {}).items():
@@ -3132,6 +3406,8 @@ class Mud:
             vn = str(room["VNUM"])
             moved = bool(self.cur) and self.cur["vnum"] != vn
             self.cur = {"vnum": vn, "area": room.get("AREA", ""), "name": room.get("NAME", ""), "exits": ex}
+            self.cur_fresh = True
+            room_updated = True
             if moved:
                 self.area_xp_relocated(self.cur["area"])
             w = load_world()
@@ -3144,6 +3420,7 @@ class Mud:
             if not self.trail or self.trail[-1][0] != vn:
                 self.trail.append([vn, self.cur["area"], self.cur["name"], time.strftime("%H:%M:%S")])
             self.emit("pos", {**self.cur, "trail": list(self.trail)})
+            self.sync_room_with_msdp()
             if moved:
                 self.poly_move()
         st, ch = dict(self.st), False
@@ -3162,6 +3439,9 @@ class Mud:
         if ch and st != self.st:
             self.st = st
             self.emit("st", st)
+        if room_updated:
+            coins = self.prompt_coins if getattr(self, "prompt_coins", None) is not None else self.st.get("coins")
+            self.avatar_bank_deposit(coins)
 
     # ---------- соединение ----------
     def connect(self):
@@ -3205,6 +3485,9 @@ class Mud:
         self.user_closed = False
         self.menu_sent = False
         self.msdp_on = False
+        self.cur_fresh = False
+        self.prompt_coins = None
+        self.bank_dep = {"room": None, "coins": None, "pending": None, "at": 0.0}
         self.state = "charset"
         self.emit("status", "on")
         threading.Thread(target=self.reader, daemon=True).start()
@@ -3224,6 +3507,13 @@ class Mud:
 
     def send_raw(self, s):
         self.raw(s.encode(ENC, "replace").replace(b"\xff", b"\xff\xff") + b"\r\n")
+        if self.connected and self.state == "game" and re.fullmatch(r"сня(?:ть)?\s+вс[её]", s.strip(), re.I):
+            mark = "Изменение стафа — " + s.strip()
+            try:
+                append_game_log(LOG, [mark], datetime.now())
+                self.lines.append(mark)
+            except OSError as e:
+                self.emit("sys", f"Не удалось записать отметку об изменении стафа: {e}")
 
     def send_password(self, s, save=False):
         """Пароль из поля ввода окна (запрос /password); save — галочка «запомнить» -> аккаунт_<имя>.txt."""
@@ -3253,7 +3543,9 @@ class Mud:
             self.emit("echo", ln)
             mlook = re.match(r"^(?:см|смотр\S*|look)\s+(.+)$", ln.strip(), re.I)
             if mlook:
-                self.look_req = (mlook.group(1).strip(), time.time(), (self.cur or {}).get("vnum"))
+                with self.look_lock:
+                    self.look_req = (self.resolve_look(mlook.group(1)), time.time(), (self.cur or {}).get("vnum"), self.cur_zone())
+                threading.Timer(3.1, self.pump_look).start()
             if ln.strip().lower().startswith("мол"):
                 plog("%s: в игру уходит «%s»" % (NAME, ln.strip()))
             if ln.strip().lower() == "сумм" and self.state == "game":
@@ -3282,8 +3574,8 @@ class Mud:
             else:
                 self.send_raw(ln)
 
-    # ---------- ЧЕК: чс (экипировка), чколб (расходники), проверка = оба, -сет, окей ----------
-    CHEK_WORDS = ("чс", "чколб", "проверка", "-сет", "окей", "сетгр", "стафгр")
+    # ---------- ЧЕК: чс (экипировка), чколб (расходники), проверка = оба, -сет ----------
+    CHEK_WORDS = ("чс", "чколб", "проверка", "-сет", "сетгр", "стафгр")
     CHEK_LEADERS = ("зорон", "тадия")                       # когда они лидеры, «груп сортв» / «груп номер обычн» запускает проверку стафа группы
     CHEK_EXPECT = {"зорон": 17, "тадия": 18, "кейб": 18}       # сколько вещей должно быть надето
     CHEK_ITEMS = [("панац", 5, "ПАНАЦЕИ"), ("камней", 5, "КАМНЕЙ"), ("охр", 10, "ОХРАНОК"),
@@ -3333,7 +3625,7 @@ class Mud:
 
     def bandage_check(self):
         """Перевязка на лечение (кд 30 с у обоих): Тадия — себе при < 40% хп (других лечений у неё нет); Зорон лечится
-        вампиризмом и перевязку тратит на Тадию — при её хп <= 2/5. Снятие дебаффов перевязкой — self_flask/partner_free/leader_free."""
+        вампиризмом и перевязку тратит на Тадию — при её хп <= 2/5. Снятие дебаффов перевязкой — try_self_debuff/partner_free/leader_free."""
         now = time.time()
         if now < getattr(self, "bandage_t", 0):
             return
@@ -3352,9 +3644,33 @@ class Mud:
                 self.send_raw("перевязка " + self.tnum(t, "тадия"))
                 self.emit("sys", "перевязка: Тадия %d/5 хитов — на неё" % bar)
 
+    def yar_tick(self):
+        if NAME.lower() != "зорон":
+            return
+        with self.yar_lock:
+            now = time.monotonic()
+            if self.yar_enabled and self.state == "game" and now - self.yar_t >= 5 * ROUND:
+                self.send_raw("яр х")
+                self.yar_t = now
+
+    def yar_set(self, enabled):
+        if NAME.lower() != "зорон" or self.state != "game":
+            return
+        with self.yar_lock:
+            changed = self.yar_enabled != enabled
+            self.yar_enabled = enabled
+            if enabled and changed:
+                self.yar_t = float("-inf")
+        if enabled:
+            self.yar_tick()
+        self.emit("sys", "Ярость Зорона: " + ("включена, раз в 5 раундов" if enabled else "выключена"))
+
     def send_cmd(self, c):
         """Команда из алиаса/триггера: слова ЧЕК делает клиент, остальное уходит в игру."""
         w = c.strip().lower()
+        if w in ("ярон", "яроф"):
+            self.yar_set(w == "ярон")
+            return
         if w.startswith("ждать"):                       # «ждать 75» из #act/маршрута — пауза, не команда в игру
             try:
                 time.sleep(min(5.0, float(w.split()[1]) / 10.0))
@@ -3376,9 +3692,7 @@ class Mud:
         if w == "ремонт":                               # из триггера/профиля: «путь ремонт» -> «гг !чин все»
             self.repair_run("из триггера", force=True)
             return
-        if w == "окей":
-            self.chek("окей")
-        elif NAME.lower() in self.DRUID and w.split(" ")[0] in ("поли", "морф") and " " in w:
+        if NAME.lower() in self.DRUID and w.split(" ")[0] in ("поли", "морф") and " " in w:
             if self.cd_ready("поли"):                    # «!поли карл 2карл» от лидера: цели на следующий переход
                 self.poly_targets = c.strip().split(None, 1)[1]
                 self.chek_say("полиморф: цели запомнены — " + self.poly_targets)
@@ -4273,7 +4587,7 @@ class Mud:
         self.chek_say("автореск: " + (f"спас {r}" if r else "выключен"))
 
     def rescue_round(self):
-        """Раунд автореска: спас <номера>; нет ни одной строки про спасение -> рескать некого -> пом; яр х."""
+        """Раунд автореска: спас <номера>; нет ни одной строки про спасение -> рескать некого -> пом."""
         # Игра выполняет команды по очереди, и «молиться» во время проверки встаёт в хвост очереди. Поэтому в игре всегда
         # не больше одной нашей команды: следующую шлём только когда пришёл ответ на предыдущую (при задержке — пропускаем раунд).
         done = re.compile(r"Но никто не сражается|^(Вы|%s)\b.*спас|Вы не можете|Вы не видите здесь|Вы уже" % NAME, re.I)
@@ -4291,7 +4605,7 @@ class Mud:
             self.res_q = None
             return got
 
-        cmd("спас " + self.rescue)                      # «яр х» — отдельно, раз в 10 с (on_prompt), не из реска
+        cmd("спас " + self.rescue)
 
     def rescue_tick(self, fight):
         """Автореск только в бою, в начале раунда: первое боевое приглашение, пришедшее через >= 0.8 раунда после
@@ -4433,36 +4747,20 @@ class Mud:
             self.chek_say(f"{key}: {total} (нужно {need})" + (f"   МАЛО {word}" if total < need else ""))
         return have
 
-    def chek_do_unset(self, n):
+    def chek_unset(self):
         dept = self.profile.vars.get("СетОтдел")
         if not dept:
             return self.chek_say("не задан отдел сета: #variable {СетОтдел} {барб2}")
-        sdai = self.profile.expand("сдай") if "сдай" in self.profile.aliases else []    # сначала расходники обратно на склад
-        for c in sdai + ["сня все", f"кс :{dept} все{n}"]:
-            self.send_raw(c)
+        saved = self.chek_saved()
+        n = len(saved or ()) or self.CHEK_EXPECT.get(NAME.lower(), 0)
+        sdai = self.profile.expand("сдай") if "сдай" in self.profile.aliases else []
+        for command in sdai:
+            self.send_raw(command)
+        self.send_raw("сня все")
+        if n:
+            self.send_raw(f"кс :{dept} все{n}")
         self.profile.vars["Сет"] = "0"
-        self.chek_say(f"-сет: снял, {n} вещей в :{dept}")
-
-    def chek_unset(self):
-        if CHEK_GROUP and NAME.lower() in self.CHEK_LEADERS:
-            leader = next((m for m in (self.group or {}).get("members", [])
-                           if re.match(r"^1\s", m["name"])), None)
-            if leader and norm_line(leader.get("real") or leader["name"][2:]) in self.CHEK_LEADERS:
-                self.chek_group_verify()
-        time.sleep(1.5)
-        rows, saved = self.chek_read_eq(), self.chek_saved()
-        if not saved:
-            self.chek_pending = len(rows)
-            return self.chek_say("нет запомненной экипировки, -сет не выполнен. «окей» — раздеть всё равно")
-        miss, extra = self.chek_diff(saved, rows)
-        if not miss and not extra:
-            return self.chek_do_unset(len(saved))
-        for r in miss:
-            self.chek_say("НЕТ: " + r)
-        for r in extra:
-            self.chek_say("ЛИШНЕЕ: " + r)
-        self.chek_pending = len(saved)
-        self.chek_say("-сет не выполнен. «окей» — раздеть всё равно")
+        self.chek_say(f"-сет: снял, {n} вещей в :{dept}" if n else "-сет: отправил «сня все»")
 
     def at_storage(self):
         """Проверки группы — только на клетке со складом («Склад»): «груп сортв» в зоне их не запускает."""
@@ -4531,27 +4829,6 @@ class Mud:
                 os.replace(tmp, p)                      # атомарно: два окна (Тадия и Зорон) не перемешают байты
         self.send_raw("гг Проверка стафа закончена")
 
-    def chek_group_verify(self):
-        """Перед -сет: экипировка группы сверяется с сохранённой (после проверки стафа). Только отчёт, -сет не задерживает."""
-        if not self.at_storage():
-            return
-        names = self.chek_group_names()
-        if not names:
-            return self.chek_say("в группе никого, кроме меня" if self.group else "группа не прочитана — экипировку группы не сверить")
-        ok = 0
-        for nm in names:
-            ref, rows = self.chek_group_ref(nm), self.chek_look(nm)
-            if ref is None:
-                self.chek_say(f"{nm}: нет сохранённой экипировки")
-                continue
-            miss, extra = self.chek_diff(ref, rows)
-            for r in miss:
-                self.chek_say(f"{nm}: НЕТ {r}")
-            for r in extra:
-                self.chek_say(f"{nm}: ЛИШНЕЕ {r}")
-            ok += not (miss or extra)
-        self.chek_say(f"экипировка группы совпала с сохранённой у {ok} из {len(names)}")
-
     def chek_worker(self):
         while True:
             what = self.chek_jobs.get()
@@ -4563,9 +4840,6 @@ class Mud:
     def chek(self, what):
         if what in ("сетгр", "стафгр") and not CHEK_GROUP:
             return
-        if what == "окей":
-            n, self.chek_pending = getattr(self, "chek_pending", None), None
-            return self.chek_do_unset(n) if n else self.chek_say("нечего подтверждать")
         self.chek_bad = 0
         try:
             if what == "проверка":
@@ -4623,7 +4897,7 @@ class Mud:
         )
         for c in cmds:
             if flask_request and c.strip().lower() == "осуш фляг.раз":
-                self.drink_oblivion_flask()
+                self.start_self_debuff("Забв")
             else:
                 self.send_cmd(c)
 
@@ -4699,6 +4973,11 @@ class Mud:
         was_game = self.state == "game"
         self.connected = False
         self.state = "off"
+        with self.debuff_lock:
+            self.debuff_active.clear()
+            self.debuff_cleared.clear()
+            self.debuff_confirmed.clear()
+            self.self_morph_duration = None
         self.emit("sys", "Соединение закрыто.")
         self.emit("status", "off")
         if not getattr(self, "user_closed", False) and was_game:     # обрыв связи -> переподключиться самому (до пароля)
@@ -4719,6 +4998,25 @@ MUD = Mud()
 
 
 # ======================= HTTP =======================
+WINDOW_SETTINGS_LOCK = threading.Lock()
+WINDOW_SETTINGS_KEYS = {"layout", "nav_labels", "grauto", "hidemap", "chgame", "window"}
+
+
+def window_settings_path(name=None):
+    return os.path.join(HERE, f"окна_{NAME if name is None else name}.json")
+
+
+def window_settings():
+    if not NAME:
+        return {}
+    try:
+        with open(window_settings_path(), encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -4743,7 +5041,11 @@ class H(BaseHTTPRequestHandler):
         try:
             if u.path in ("/", "/index.html"):
                 with open(os.path.join(HERE, "index.html"), "rb") as f:
-                    self._send(200, f.read(), "text/html; charset=utf-8")
+                    page = f.read()
+                settings = json.dumps({"profile": NAME, "values": window_settings()}, ensure_ascii=True)
+                settings = settings.replace("<", r"\u003c")
+                page = page.replace(b"/* WINDOW_SETTINGS */ null", settings.encode("ascii"), 1)
+                self._send(200, page, "text/html; charset=utf-8")
             elif u.path == "/events":
                 self.events()
             elif u.path == "/log":
@@ -4770,6 +5072,10 @@ class H(BaseHTTPRequestHandler):
                 self._json(MUD.profile.summary() if MUD.profile else {})
             elif u.path == "/api/alias-buttons":
                 self._json({"profile": NAME, **load_alias_buttons(NAME)})
+            elif u.path == "/api/frag":
+                self._json(frag_settings(MUD.profile) if MUD.profile else {"profile": NAME or None})
+            elif u.path == "/api/kit":
+                self._json(kit_public(MUD.profile) if MUD.profile else {"profile": NAME or None})
             elif u.path == "/api/triggers":
                 if MUD.profile and "on" in q:      # без on — только прочитать (раньше выключало триггеры)
                     MUD.profile.enabled = q.get("on") == "1"
@@ -4861,6 +5167,25 @@ class H(BaseHTTPRequestHandler):
                 MUD.send_user(body); self._send(200, "ok")
             elif self.path == "/password":
                 MUD.send_password(body, save=q.get("save") == "1"); self._send(200, "ok")
+            elif self.path == "/api/window-settings":
+                origins = {f"http://{host}:{WEB_PORT}" for host in ("localhost", "127.0.0.1")}
+                if not NAME or self.headers.get("Origin") not in origins or ln > 16000:
+                    self._send(403, "Только из открытого профиля")
+                    return
+                data = json.loads(body)
+                if data.get("profile") != NAME:
+                    self._send(409, "Профиль сменился")
+                    return
+                changes = {key: value for key, value in data["values"].items()
+                           if key in WINDOW_SETTINGS_KEYS and isinstance(value, str)}
+                with WINDOW_SETTINGS_LOCK:
+                    settings = window_settings()
+                    settings.update(changes)
+                    dest = window_settings_path()
+                    with open(dest + ".tmp", "w", encoding="utf-8") as f:
+                        json.dump(settings, f, ensure_ascii=False, indent=2)
+                    os.replace(dest + ".tmp", dest)
+                self._json({"ok": True})
             elif self.path in ("/api/alias-buttons", "/api/alias-buttons/run"):
                 origins = {f"http://{host}:{WEB_PORT}" for host in ("localhost", "127.0.0.1")}
                 if (self.headers.get_content_type() != "application/json"
@@ -4868,6 +5193,21 @@ class H(BaseHTTPRequestHandler):
                     self._send(403, "Только из открытого клиента")
                 else:
                     self._json(update_alias_buttons(json.loads(body), run=self.path.endswith("/run")))
+            elif self.path in ("/api/frag", "/api/frag/preview", "/api/kit", "/api/kit/preview"):
+                origins = {f"http://{host}:{WEB_PORT}" for host in ("localhost", "127.0.0.1")}
+                origin = self.headers.get("Origin")
+                if self.headers.get_content_type() != "application/json" or (origin and origin not in origins):
+                    self._send(403, "Только из открытого клиента")
+                else:
+                    data = json.loads(body)
+                    if self.path == "/api/frag":
+                        self._json(configure_frag(data))
+                    elif self.path == "/api/frag/preview":
+                        self._json(preview_frag(data))
+                    elif self.path == "/api/kit":
+                        self._json(configure_kit(data))
+                    else:
+                        self._json(preview_kit(data))
             elif self.path == "/api/account":
                 origins = {f"http://{host}:{WEB_PORT}" for host in ("localhost", "127.0.0.1")}
                 if (self.headers.get_content_type() != "application/json"
@@ -5000,9 +5340,9 @@ def restart_self(reconnect=True):
         if k in args:
             i = args.index(k); del args[i:i + 2]
     args = [a for a in args if a not in ("--connect", "--restart")] + ["--restart"] + (["--name", NAME] if NAME else []) + (["--connect"] if NAME and reconnect else [])
-    flags = 0x00000008 | 0x08000000                          # DETACHED_PROCESS | CREATE_NO_WINDOW
+    kwargs = _hidden_popen_kwargs(detached=True)
     subprocess.Popen([sys.executable, "-X", "utf8", os.path.join(HERE, "server.py")] + args, cwd=HERE,
-                     creationflags=flags, close_fds=True)
+                     close_fds=True, **kwargs)
     MUD.disconnect()
     threading.Timer(1.0, lambda: os._exit(0)).start()
 
@@ -5137,6 +5477,686 @@ def prepare_alias_button_edit(profile, edit, buttons):
     return (old["i"] if name == original else -1), line
 
 
+# ======================= окна «Фраг» и «Комплект» =======================
+
+KIT_INGREDIENT_KEYS = ("роз", "тюль")
+KIT_CONSUMABLE_KEYS = ("освоб", "панац", "охр", "камн", "фля", "насыщ", "восст", "восс",
+                       "мыш", "прозр", "солн", "леч", "м.осво", "осво", "левит", "колб")
+KIT_SET_VERBS = ("кз", "кс", "заб", "сдать", "сд", "сня", "взять", "положить", "од")
+
+
+def _kit_norm_dept(value, what="Придел"):
+    if value is None:
+        value = ""
+    if not isinstance(value, str):
+        raise ValueError("Неверный отдел.")
+    dept = value.strip().lstrip(":")
+    if len(dept) > 64 or (dept and not re.fullmatch(r"[^\s;{}:]{1,64}", dept)):
+        raise ValueError(f"{what}: одно слово без пробелов (буквы, цифры, _ . -).")
+    return dept
+
+
+def _kit_norm_snippet(value, what="Команды"):
+    if value is None:
+        value = ""
+    if not isinstance(value, str):
+        raise ValueError("Неверный список команд.")
+    if len(value) > 4000 or any(ch in value for ch in ("\r", "\n", "\x00", "{", "}")):
+        raise ValueError(f"{what}: одна строка, без фигурных скобок.")
+    return ";".join(x.strip() for x in value.split(";") if x.strip())
+
+
+def _kit_fragment_cmds(text, default_verb):
+    """Текст поля -> команды. Если в куске нет глагола, подставляем обычный для направления."""
+    cmds = []
+    for part in text.split(";"):
+        part = part.strip()
+        if not part:
+            continue
+        head = re.sub(r"^#\d+\s+", "", part).split(None, 1)[0].lower()
+        if head in KIT_SET_VERBS or part.startswith("#"):
+            cmds.append(part)
+        else:
+            cmds.append(default_verb + " " + part)
+    return cmds
+
+
+def _kit_body_cmds(body):
+    """Плоский список простых команд из тела алиаса (ветки #if раскрываются по порядку)."""
+    from jmcprofile import args_of, split_cmds
+    out = []
+    for c in split_cmds(body):
+        a = args_of(c)
+        if a and a[0].lower() == "#if" and len(a) >= 3:
+            out += _kit_body_cmds(a[2])
+            if len(a) > 3:
+                out += _kit_body_cmds(a[3])
+        else:
+            out.append(c)
+    return out
+
+
+def _kit_cmd_tag(cmd, equip_dept=""):
+    c = cmd.strip()
+    if not c:
+        return "other"
+    base = re.sub(r"^#\d+\s+", "", c).strip()
+    if base.startswith("#"):
+        return "other"
+    low = base.lower()
+    if re.fullmatch(r"сдать\s+все", low) or re.fullmatch(r"сд\s+все", low):
+        return "final"
+    words = low.split()
+    if not words:
+        return "other"
+    verb = words[0]
+    if verb == "од" or verb.startswith("од"):
+        return "wear"
+    if re.fullmatch(r"сня\s+все", low):
+        return "wear"
+    toks = re.findall(r"[a-zа-яё0-9_.]+", low)
+    if any(any(k in t for k in KIT_INGREDIENT_KEYS) for t in toks):
+        return "ingredient"
+    if any(any(k in t for k in KIT_CONSUMABLE_KEYS) for t in toks):
+        return "consumable"
+    if ":" in base:
+        depts = re.findall(r":([^\s;]+)", low)
+        if depts:
+            if equip_dept and any(d == equip_dept.lower() for d in depts):
+                return "equipment"
+            if verb in ("кз", "кс", "заб", "сд", "сдать", "снять", "взять", "положить"):
+                return "equipment"
+    return "other"
+
+
+def _kit_dept_of_cmd(cmd):
+    m = re.search(r":([^\s;]+)", cmd)
+    return m.group(1) if m else ""
+
+
+def _kit_replace_dept(cmd, new_dept):
+    return re.sub(r":[^\s;]+", ":" + new_dept, cmd, count=1)
+
+
+def _kit_alias(profile, name):
+    a = profile.aliases.get(name)
+    if not a or a.get("i", -1) < 0:
+        return None
+    return a
+
+
+def _kit_alias_info(profile, name, equip_hint=""):
+    """Разобрать алиас на отдел комплекта, ингредиенты и свитки/колбы."""
+    info = {"name": name, "body": "", "equip": "", "equip_cmds": [], "ingredient": [],
+            "consumable": [], "consumable_alias": "", "cmds": []}
+    a = _kit_alias(profile, name)
+    if not a:
+        return info
+    body = a.get("body", "")
+    info["body"] = body
+    cmds = _kit_body_cmds(body)
+    info["cmds"] = cmds
+    dept = equip_hint or ""
+    # отдел комплекта: сначала по подсказке/переменной, иначе по первой команде с отделом
+    for c in cmds:
+        if _kit_cmd_tag(c, dept) == "equipment":
+            d = _kit_dept_of_cmd(c)
+            if d:
+                dept = dept or d
+                info["equip"] = d
+                info["equip_cmds"].append(c)
+    # ссылка на алиас-расходник («колбы»)
+    for c in cmds:
+        word = c.strip()
+        if word and " " not in word and word in profile.aliases and _kit_cmd_tag(word, dept) == "consumable":
+            info["consumable_alias"] = word
+            break
+    for c in cmds:
+        tag = _kit_cmd_tag(c, dept)
+        if tag == "ingredient":
+            info["ingredient"].append(c)
+        elif tag == "consumable":
+            if not info["consumable_alias"]:
+                info["consumable"].append(c)
+    if info["consumable_alias"]:
+        ref = profile.aliases.get(info["consumable_alias"])
+        if ref:
+            info["consumable"] = _kit_body_cmds(ref.get("body", ""))
+    return info
+
+
+def _kit_custom_names(profile):
+    names = []
+    for name in profile.aliases:
+        if re.match(r"^[+-]\s*сет\d+", name, re.I) or re.match(r"^[+-]?\s*колб\d+", name, re.I):
+            names.append(name)
+    return names
+
+
+def kit_settings(profile):
+    custom = bool(_kit_custom_names(profile))
+    equip_var = (profile.vars.get("СетОтдел") or "").strip().lstrip(":")
+    plus = _kit_alias_info(profile, "+сет", equip_var)
+    minus_alias = _kit_alias(profile, "-сет")
+    if minus_alias:
+        minus = _kit_alias_info(profile, "-сет", equip_var or plus["equip"])
+        minus_mode = "alias"
+    else:
+        minus_mode = "builtin"
+        info = _kit_alias_info(profile, "сдай", equip_var or plus["equip"])
+        info["equip"] = equip_var or plus["equip"]
+        info["equip_cmds"] = []
+        minus = info
+    if custom and not plus["body"] and not minus_alias:
+        plus_names = [n for n in sorted(profile.aliases) if re.match(r"^\+сет\d+$", n)]
+        if plus_names:
+            pick = "+сет1" if "+сет1" in profile.aliases else plus_names[0]
+            plus = _kit_alias_info(profile, pick, equip_var)
+            plus["name"] = "+сет"
+            plus["body"] = ""
+        minus_names = [n for n in sorted(profile.aliases) if re.match(r"^-\s*сет\d+$", n)]
+        if minus_names:
+            pick = "-сет1" if "-сет1" in profile.aliases else minus_names[0]
+            minus = _kit_alias_info(profile, pick, equip_var)
+            minus["name"] = "-сет"
+            minus["body"] = ""
+            minus_mode = "alias"
+    return {
+        "profile": NAME,
+        "custom": custom,
+        "custom_sets": _kit_custom_names(profile),
+        "equipment": {"plus": plus["equip"], "minus": minus["equip"]},
+        "ingredients": {"plus": "; ".join(plus["ingredient"]), "minus": "; ".join(minus["ingredient"])},
+        "consumables": {"plus": "; ".join(plus["consumable"]), "minus": "; ".join(minus["consumable"])},
+        "has_plus": bool(_kit_alias(profile, "+сет")),
+        "has_minus": bool(minus_alias),
+        "minus_mode": minus_mode,
+        "_plus": plus,
+        "_minus": minus,
+    }
+
+
+def kit_public(profile, preview=None):
+    s = kit_settings(profile)
+    out = {k: v for k, v in s.items() if not k.startswith("_")}
+    if preview is not None:
+        out["preview"] = preview
+    return out
+
+
+def _kit_insert_index(seq, tag, equip_dept, prefer_ingredients_after_consumables=False):
+    tags = [_kit_cmd_tag(n[1], equip_dept) if n[0] == "cmd" else "if" for n in seq]
+    texts = [n[1] if n[0] == "cmd" else "" for n in seq]
+    if tag == "equipment":
+        i = 0
+        while i < len(seq) and (texts[i].startswith("#var") or texts[i].startswith("#variable")):
+            i += 1
+        return i
+    if tag == "ingredient":
+        if prefer_ingredients_after_consumables and "consumable" in tags:
+            return max(i for i, t in enumerate(tags) if t == "consumable") + 1
+        if "consumable" in tags:
+            return tags.index("consumable")
+        anchors = [i for i, t in enumerate(tags) if t in ("equipment", "wear")]
+        if anchors:
+            return max(anchors) + 1
+        if "final" in tags:
+            return tags.index("final")
+        return len(seq)
+    if tag == "consumable":
+        if "final" in tags:
+            return tags.index("final")
+        return len(seq)
+    return len(seq)
+
+
+def _kit_transform_body(body, equip_dept, replacements, prefer_ingredients_after_consumables=False):
+    """Заменить в теле алиаса только изменившиеся разделы, сохранив порядок и обёртки #if."""
+    from jmcprofile import args_of, split_cmds
+    replacements = {k: list(v) for k, v in replacements.items()}
+    used = set()
+    containers = []
+
+    def parse_seq(s):
+        nodes = []
+        for c in split_cmds(s):
+            a = args_of(c)
+            if a and a[0].lower() == "#if" and len(a) >= 3:
+                nodes.append(["if", a[1], parse_seq(a[2]), parse_seq(a[3]) if len(a) > 3 else None])
+            else:
+                nodes.append(["cmd", c])
+        return nodes
+
+    def walk(seq):
+        out = []
+        tags = []
+        for n in seq:
+            if n[0] == "if":
+                then_new, then_tags = walk(n[2])
+                else_new = None
+                else_tags = []
+                if n[3] is not None:
+                    else_new, else_tags = walk(n[3])
+                out.append(["if", n[1], then_new, else_new])
+                tags += then_tags + else_tags
+                continue
+            tag = _kit_cmd_tag(n[1], equip_dept)
+            tags.append(tag)
+            if tag in replacements:
+                if tag not in used:
+                    for x in replacements[tag]:
+                        out.append(["cmd", x])
+                    used.add(tag)
+                continue
+            out.append(n)
+        containers.append((out, tags))
+        return out, tags
+
+    root = parse_seq(body)
+    root, _ = walk(root)
+    target_tags = {"equipment", "wear", "ingredient", "consumable", "final"}
+    for tag, newcmds in replacements.items():
+        if tag in used or not newcmds:
+            continue
+        container = next((c for c in containers if any(t in target_tags for t in c[1])), None)
+        seq = container[0] if container else root
+        idx = _kit_insert_index(seq, tag, equip_dept, prefer_ingredients_after_consumables)
+        for k, x in enumerate(newcmds):
+            seq.insert(idx + k, ["cmd", x])
+        used.add(tag)
+
+    def render(seq):
+        parts = []
+        for n in seq:
+            if n[0] == "cmd":
+                parts.append(n[1])
+            else:
+                s = "#if {%s} {%s}" % (n[1], render(n[2]))
+                if n[3] is not None:
+                    s += " {%s}" % render(n[3])
+                parts.append(s)
+        return ";".join(parts)
+
+    return render(root)
+
+
+def _kit_find_line(profile, prefix):
+    for i, line in enumerate(profile.lines):
+        if line.lstrip().startswith(prefix):
+            return i
+    return -1
+
+
+def _kit_alias_line(name, body, group):
+    from jmcprofile import args_of
+    body = body.strip()
+    line = "#alias {%s} {%s} {%s}" % (name, body, group or "claude")
+    if args_of(line) != ["#alias", name, body, group or "claude"]:
+        raise ValueError("Проверьте фигурные скобки в командах алиаса.")
+    return line
+
+
+def _kit_write_lines(profile, lines):
+    import tempfile
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=HERE, delete=False) as f:
+            temp = f.name
+            f.write("\n".join(lines) + "\n")
+        os.replace(temp, profile.path)
+        profile.lines = lines
+        profile.vars = {}
+        profile.parse()
+    finally:
+        if temp and os.path.exists(temp):
+            try:
+                os.unlink(temp)
+            except OSError:
+                pass
+
+
+def _kit_set_alias(lines, profile, name, body, group=None):
+    a = _kit_alias(profile, name)
+    if group is None:
+        group = (a or {}).get("group") or "claude"
+    line = _kit_alias_line(name, body, group)
+    if a and 0 <= a["i"] < len(lines):
+        lines[a["i"]] = line
+    else:
+        lines.append(line)
+
+
+def _kit_set_var(lines, profile, name, value):
+    line = "#variable {%s} {%s}" % (name, value)
+    idx = _kit_find_line(profile, "#variable {%s}" % name)
+    if idx >= 0:
+        lines[idx] = line
+    else:
+        lines.append(line)
+
+
+def _kit_candidate_data(data):
+    if not isinstance(data, dict):
+        raise ValueError("Неверные данные настроек.")
+    equip = data.get("equipment") if isinstance(data.get("equipment"), dict) else {}
+    ingr = data.get("ingredients") if isinstance(data.get("ingredients"), dict) else {}
+    cons = data.get("consumables") if isinstance(data.get("consumables"), dict) else {}
+    return {
+        "equipment": {"plus": _kit_norm_dept(equip.get("plus"), "Отдел комплекта (+сет)"),
+                      "minus": _kit_norm_dept(equip.get("minus"), "Отдел комплекта (-сет)")},
+        "ingredients": {"plus": _kit_norm_snippet(ingr.get("plus"), "Ингредиенты (+сет)"),
+                        "minus": _kit_norm_snippet(ingr.get("minus"), "Ингредиенты (-сет)")},
+        "consumables": {"plus": _kit_norm_snippet(cons.get("plus"), "Свитки и колбы (+сет)"),
+                        "minus": _kit_norm_snippet(cons.get("minus"), "Свитки и колбы (-сет)")},
+    }
+
+
+def _kit_apply(profile, data, write=True):
+    """Применить настройки комплекта к строкам профиля. Игровые команды не отправляются."""
+    new = _kit_candidate_data(data)
+    cur = kit_settings(profile)
+    plus_old = cur["_plus"]
+    minus_old = cur["_minus"]
+    lines = list(profile.lines)
+    custom = cur["custom"]
+    changed = False
+
+    # сравнение с текущими значениями (в нормализованном виде)
+    def snip_list(s):
+        return _kit_fragment_cmds(s, "заб")
+
+    eq_changed = {
+        "plus": new["equipment"]["plus"] != cur["equipment"]["plus"],
+        "minus": new["equipment"]["minus"] != cur["equipment"]["minus"],
+    }
+    ing_changed = {
+        "plus": snip_list(new["ingredients"]["plus"]) != [x.strip() for x in cur["ingredients"]["plus"].split(";") if x.strip()],
+        "minus": snip_list(new["ingredients"]["minus"]) != [x.strip() for x in cur["ingredients"]["minus"].split(";") if x.strip()],
+    }
+    cons_changed = {
+        "plus": snip_list(new["consumables"]["plus"]) != [x.strip() for x in cur["consumables"]["plus"].split(";") if x.strip()],
+        "minus": snip_list(new["consumables"]["minus"]) != [x.strip() for x in cur["consumables"]["minus"].split(";") if x.strip()],
+    }
+
+    if not any(list(eq_changed.values()) + list(ing_changed.values()) + list(cons_changed.values())):
+        # ничего не меняем; при этом не перезаписываем файл
+        return cur, new, []
+
+    # ---- +сет ----
+    plus_has = bool(_kit_alias(profile, "+сет"))
+    plus_alias_used = plus_old["name"] if plus_has else ""
+    plus_replacements = {}
+    if eq_changed["plus"] and new["equipment"]["plus"]:
+        if plus_old["equip_cmds"]:
+            plus_replacements["equipment"] = [_kit_replace_dept(c, new["equipment"]["plus"]) for c in plus_old["equip_cmds"]]
+        else:
+            plus_replacements["equipment"] = [f"кз :{new['equipment']['plus']} все"]
+    if ing_changed["plus"]:
+        plus_replacements["ingredient"] = _kit_fragment_cmds(new["ingredients"]["plus"], "заб")
+    cons_plus_cmds = _kit_fragment_cmds(new["consumables"]["plus"], "заб")
+    cons_ref = plus_old.get("consumable_alias") or ""
+    if cons_changed["plus"] and not cons_ref:
+        plus_replacements["consumable"] = cons_plus_cmds
+
+    if plus_has:
+        body = plus_old["body"]
+        if plus_replacements:
+            body = _kit_transform_body(body, plus_old["equip"] or cur["equipment"]["plus"], plus_replacements,
+                                       prefer_ingredients_after_consumables=False)
+            _kit_set_alias(lines, profile, "+сет", body)
+            changed = True
+        if cons_changed["plus"] and cons_ref:
+            ref = profile.aliases.get(cons_ref) or {}
+            if ref.get("i", -1) >= 0:
+                _kit_set_alias(lines, profile, cons_ref, ";".join(cons_plus_cmds), ref.get("group"))
+                changed = True
+    elif not custom:
+        # создать стандартный +сет, если пользователь задал хотя бы что-то для надевания
+        plus_values = (new["equipment"]["plus"], new["ingredients"]["plus"], new["consumables"]["plus"])
+        if any(plus_values):
+            cmds = []
+            if new["equipment"]["plus"]:
+                cmds += [f"кз :{new['equipment']['plus']} все", "од все"]
+            cmds += _kit_fragment_cmds(new["ingredients"]["plus"], "заб")
+            cmds += cons_plus_cmds
+            body = "#if {$Сет!=1} {#var {Сет} {1};%s}" % ";".join(cmds) if cmds else ""
+            _kit_set_alias(lines, profile, "+сет", body, "claude")
+            changed = True
+    elif custom:
+        # нестандартные команды не трогаем; обычный +сет добавляем/обновляем отдельно
+        plus_values = (new["equipment"]["plus"], new["ingredients"]["plus"], new["consumables"]["plus"])
+        if any(plus_values):
+            cmds = []
+            if new["equipment"]["plus"]:
+                cmds += [f"кз :{new['equipment']['plus']} все", "од все"]
+            cmds += _kit_fragment_cmds(new["ingredients"]["plus"], "заб")
+            cmds += cons_plus_cmds
+            body = "#if {$Сет!=1} {#var {Сет} {1};%s}" % ";".join(cmds) if cmds else ""
+            _kit_set_alias(lines, profile, "+сет", body, "claude")
+            changed = True
+
+    # ---- -сет ----
+    minus_has = bool(_kit_alias(profile, "-сет"))
+    if minus_has and not custom:
+        minus_replacements = {}
+        if eq_changed["minus"] and new["equipment"]["minus"]:
+            if minus_old["equip_cmds"]:
+                minus_replacements["equipment"] = [_kit_replace_dept(c, new["equipment"]["minus"]) for c in minus_old["equip_cmds"]]
+            else:
+                minus_replacements["equipment"] = [f"кс :{new['equipment']['minus']} все"]
+        if ing_changed["minus"]:
+            minus_replacements["ingredient"] = _kit_fragment_cmds(new["ingredients"]["minus"], "сдать")
+        if cons_changed["minus"]:
+            minus_replacements["consumable"] = _kit_fragment_cmds(new["consumables"]["minus"], "сдать")
+        if minus_replacements:
+            body = _kit_transform_body(minus_old["body"], minus_old["equip"] or cur["equipment"]["minus"],
+                                       minus_replacements, prefer_ingredients_after_consumables=False)
+            _kit_set_alias(lines, profile, "-сет", body)
+            changed = True
+    elif custom:
+        # явный -сет, чтобы не менять нестандартный сдай/сет*
+        if any((new["equipment"]["minus"], new["ingredients"]["minus"], new["consumables"]["minus"])) or eq_changed["minus"] or ing_changed["minus"] or cons_changed["minus"]:
+            cmds = ["сня все"]
+            cmds += _kit_fragment_cmds(new["ingredients"]["minus"], "сдать")
+            cmds += _kit_fragment_cmds(new["consumables"]["minus"], "сдать")
+            if new["consumables"]["minus"] or new["ingredients"]["minus"]:
+                cmds.append("сдать все")
+            if new["equipment"]["minus"]:
+                cmds.append(f"кс :{new['equipment']['minus']} все")
+            _kit_set_alias(lines, profile, "-сет", ";".join(cmds), "claude")
+            changed = True
+    else:
+        # штатный механизм клиента: переменная СетОтдел и алиас сдай
+        if (eq_changed["minus"] or _kit_find_line(profile, "#variable {СетОтдел}") < 0) and new["equipment"]["minus"]:
+            _kit_set_var(lines, profile, "СетОтдел", new["equipment"]["minus"])
+            changed = True
+        if ing_changed["minus"] or cons_changed["minus"]:
+            sdai = _kit_alias(profile, "сдай")
+            if sdai:
+                repl = {}
+                if ing_changed["minus"]:
+                    repl["ingredient"] = _kit_fragment_cmds(new["ingredients"]["minus"], "сдать")
+                if cons_changed["minus"]:
+                    repl["consumable"] = _kit_fragment_cmds(new["consumables"]["minus"], "сдать")
+                body = _kit_transform_body(sdai["body"], cur["equipment"]["minus"] or minus_old["equip"],
+                                           repl, prefer_ingredients_after_consumables=True)
+                _kit_set_alias(lines, profile, "сдай", body, sdai.get("group"))
+                changed = True
+            else:
+                cmds = _kit_fragment_cmds(new["consumables"]["minus"], "сдать") + \
+                       _kit_fragment_cmds(new["ingredients"]["minus"], "сдать")
+                cmds.append("сдать все")
+                _kit_set_alias(lines, profile, "сдай", ";".join(cmds), "claude")
+                changed = True
+
+    preview = []
+    if write and changed:
+        _kit_write_lines(profile, lines)
+    if changed:
+        # предпросмотр новых команд собираем из уже изменённого профиля (или временных строк)
+        preview = _kit_preview_from_lines(profile, lines)
+    return kit_settings(profile), new, preview
+
+
+def _preview_commands_from_lines(profile, lines, *commands):
+    """Развернуть команды/алиасы из новых строк профиля без записи и без отправки в игру."""
+    try:
+        import jmcprofile
+
+        class MemProfile(jmcprofile.Profile):
+            def __init__(self, name, prof_lines, prof_vars):
+                self.name = name
+                self.path = os.path.join(HERE, "__preview_mem__", "профиль.txt")
+                self.set_path = None
+                self.lines = list(prof_lines)
+                self.vars = dict(prof_vars)
+                self.enabled = True
+                self.parse()
+
+        p = MemProfile("preview", lines, profile.vars)
+        out = {}
+        for command in commands:
+            out[command] = p.expand(command, notes=[])
+        return out
+    except Exception as exc:
+        return {"error": str(exc)}
+
+
+def _kit_preview_from_lines(profile, lines):
+    """Развернуть +сет/-сет из новых строк профиля без записи и без отправки в игру."""
+    res = _preview_commands_from_lines(profile, lines, "+сет", "-сет")
+    if "error" in res:
+        return {"plus": [], "minus": [], "error": res["error"]}
+    plus = res.get("+сет", [])
+    minus = res.get("-сет", [])
+    if plus == ["+сет"]:
+        plus = []
+    # штатная -сет (без алиаса) в консоли выглядит как сдай + сня все + кс :отдел всеN
+    if not _kit_alias(profile, "-сет"):
+        sd = []
+        if _kit_alias(profile, "сдай"):
+            sd_res = _preview_commands_from_lines(profile, lines, "сдай")
+            if "error" not in sd_res:
+                sd = [x for x in sd_res.get("сдай", []) if x != "сдай"]
+        dept = (profile.vars.get("СетОтдел") or "").strip().lstrip(":")
+        if res.get("-сет") == ["-сет"]:
+            minus = list(sd) + ["сня все"]
+            if dept:
+                minus.append(f"кс :{dept} все")
+    return {"plus": plus, "minus": minus}
+
+
+def configure_frag(data):
+    if not isinstance(data, dict) or not NAME or data.get("profile") != NAME or not MUD.profile:
+        return {"ok": False, "error": "Выберите профиль ещё раз."}
+    raw = data.get("cast")
+    if not isinstance(raw, str) or not raw.strip() or len(raw) > 4000 or any(c in raw for c in ("\r", "\n", "\x00")):
+        return {"ok": False, "error": "Введите каст для команды фраг."}
+    raw = raw.strip()
+    cur = frag_settings(MUD.profile)
+    old = _kit_alias(MUD.profile, "фраг")
+    group = (old or {}).get("group") or "claude"
+    if cur.get("complex") and raw == cur.get("cast"):
+        body = cur.get("body") or raw
+    elif raw.startswith("#") or ";" in raw or "{" in raw or "}" in raw or re.match(
+            r"^(?:к|колд|каст|пом|скаст|произнес\w*)\s+", raw, re.I):
+        body = raw
+    else:
+        body = "к " + raw
+    try:
+        line = _kit_alias_line("фраг", body, group)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+    lines = list(MUD.profile.lines)
+    if old and 0 <= old.get("i", -1) < len(lines):
+        lines[old["i"]] = line
+    else:
+        lines.append(line)
+    try:
+        _kit_write_lines(MUD.profile, lines)
+    except OSError as exc:
+        return {"ok": False, "error": f"Не удалось сохранить профиль: {exc}"}
+    MUD.emit("profile", True)
+    out = frag_settings(MUD.profile)
+    out["ok"] = True
+    return out
+
+
+def frag_settings(profile):
+    a = _kit_alias(profile, "фраг")
+    res = {"profile": NAME, "exists": bool(a), "body": "", "cast": "", "complex": False, "group": ""}
+    if not a:
+        return res
+    body = a.get("body", "")
+    res.update(body=body, group=a.get("group", ""))
+    m = re.match(r"^\s*(?:к|колд|каст)\s+(.+?)\s*$", body, re.I)
+    if m and ";" not in body and "{" not in body and "#" not in body:
+        res["cast"] = m.group(1).strip()
+    else:
+        res["cast"] = body
+        res["complex"] = True
+    return res
+
+
+def preview_frag(data):
+    if not isinstance(data, dict) or not NAME or data.get("profile") != NAME or not MUD.profile:
+        return {"ok": False, "error": "Выберите профиль ещё раз."}
+    raw = data.get("cast")
+    if not isinstance(raw, str) or not raw.strip():
+        return {"ok": False, "error": "Введите каст для команды фраг."}
+    raw = raw.strip()
+    cur = frag_settings(MUD.profile)
+    if cur.get("complex") and raw == cur.get("cast"):
+        body = cur.get("body") or raw
+    elif raw.startswith("#") or ";" in raw or "{" in raw or "}" in raw or re.match(
+            r"^(?:к|колд|каст|пом|скаст|произнес\w*)\s+", raw, re.I):
+        body = raw
+    else:
+        body = "к " + raw
+    # предпросмотр без записи в профиль и без команд в игру
+    lines = list(MUD.profile.lines)
+    old = _kit_alias(MUD.profile, "фраг")
+    group = (old or {}).get("group") or "claude"
+    try:
+        line = _kit_alias_line("фраг", body, group)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+    if old and 0 <= old.get("i", -1) < len(lines):
+        lines[old["i"]] = line
+    else:
+        lines.append(line)
+    pv = _preview_commands_from_lines(MUD.profile, lines, "фраг")
+    return {"ok": True, "body": body, "commands": pv.get("фраг", []), "preview": pv}
+
+
+def configure_kit(data):
+    if not isinstance(data, dict) or not NAME or data.get("profile") != NAME or not MUD.profile:
+        return {"ok": False, "error": "Выберите профиль ещё раз."}
+    try:
+        cur, new, preview = _kit_apply(MUD.profile, data, write=True)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+    except OSError as exc:
+        return {"ok": False, "error": f"Не удалось сохранить профиль: {exc}"}
+    MUD.emit("profile", True)
+    out = kit_public(MUD.profile, preview=preview)
+    out["ok"] = True
+    return out
+
+
+def preview_kit(data):
+    if not isinstance(data, dict) or not NAME or data.get("profile") != NAME or not MUD.profile:
+        return {"ok": False, "error": "Выберите профиль ещё раз."}
+    try:
+        _cur, _new, preview = _kit_apply(MUD.profile, data, write=False)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+    # если ничего не изменилось, всё равно покажем текущие команды
+    if not preview:
+        preview = _kit_preview_from_lines(MUD.profile, MUD.profile.lines)
+    return {"ok": True, "preview": preview}
+
+
 def account_file(name=None):
     return os.path.join(HERE, f"аккаунт_{name or NAME}.txt")
 
@@ -5234,6 +6254,10 @@ def create_profile(name, mode, set_bytes=b""):
         return {"ok": False, "error": "имя: буквы, цифры, пробел, - и _ (до 32 знаков)"}
     if os.path.exists(profile_path(name)):
         return {"ok": False, "error": f"профиль {name} уже есть"}
+    try:                      # чистый профиль не наследует чужую/старую раскладку окна
+        os.remove(window_settings_path(name))
+    except OSError:
+        pass
     keep, user, pw = [], "", ""
     if mode == "set":
         keep, user, pw = parse_set(set_bytes.decode("cp1251", errors="replace"))

@@ -6,21 +6,29 @@
 
 Windows 10/11 x64, Python устанавливать не нужно. Архив полный — все четыре профиля; архивы по классам содержат один профиль.
 
-- [Полный архив](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Full-Windows-x64.zip)
-- [Друид](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Druid-Windows-x64.zip)
-- [Варвар](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Barbarian-Windows-x64.zip)
-- [Паладин](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Paladin-Windows-x64.zip)
-- [Некромант](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Necromancer-Windows-x64.zip)
+- [Полный архив](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-1.7-Full-Windows-x64.zip)
+- [Друид](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-1.7-Druid-Windows-x64.zip)
+- [Варвар](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-1.7-Barbarian-Windows-x64.zip)
+- [Паладин](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-1.7-Paladin-Windows-x64.zip)
+- [Некромант](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-1.7-Necromancer-Windows-x64.zip)
 
 ## Без встроенного Python
 
 Нужны Windows 10/11 x64, [Python 3.10 или новее](https://www.python.org/downloads/) в PATH и Microsoft Edge или Google Chrome. Дополнительные пакеты Python не нужны.
 
-- [Полный архив](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Full.zip)
-- [Друид](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Druid.zip)
-- [Варвар](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Barbarian.zip)
-- [Паладин](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Paladin.zip)
-- [Некромант](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Necromancer.zip)
+- [Полный архив](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-1.7-Full.zip)
+- [Друид](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-1.7-Druid.zip)
+- [Варвар](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-1.7-Barbarian.zip)
+- [Паладин](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-1.7-Paladin.zip)
+- [Некромант](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-1.7-Necromancer.zip)
+
+## macOS
+
+Нужны macOS 11 или новее и системный Python 3.10 или новее (с [python.org](https://www.python.org/downloads/) или Homebrew). Встроенного Python в архиве нет, дополнительные пакеты Python не нужны.
+
+- [macOS-архив](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-1.7-macOS.zip)
+
+Распакуйте архив целиком и дважды щёлкните **`Запустить клиент.command`**. Если macOS не пускает файл: правый клик → «Открыть» или выполните `xattr -dr com.apple.quarantine .`. Если Python не найден из Finder, укажите путь: `MAD_GRAPHICS_PYTHON=/путь/к/python3 ./"Запустить клиент.command"`. В архиве четыре шаблона профилей. Кнопки **«Обновить»** и **«Перезапуск»** работают и на macOS. Если в Python нет Tk, окно проверки присутствия заменяется баннером, автопроверка всё равно отвечает.
 
 ## Установка
 
@@ -31,9 +39,9 @@ Windows 10/11 x64, Python устанавливать не нужно. Архив
 
 Встроенный Python запускается из папки `runtime` и не конфликтует с системным. Для другого персонажа запустите клиент ещё раз и выберите другой профиль: клиент ищет свободный локальный порт в диапазоне `8765–8774`, а уже открытый профиль в списке помечен как занятый.
 
-Клиент уже установлен: [Пакет обновления до 1.6](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-Update-1.6.zip).
+Клиент уже установлен: [Пакет обновления до 1.7](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-Update-1.7.zip).
 
-Все файлы и контрольные суммы собраны на [странице версии 1.6](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/tag/v1.6).
+Все файлы и контрольные суммы собраны на [странице версии 1.7](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/tag/v1.7).
 
 Для первой установки распакуйте полный архив класса или общий полный архив в отдельную папку, например в «Документы», и запустите соответствующую сборку: **`Запустить клиент.cmd`** для архива со встроенным Python или **`Погоняем лысого.vbs`** для архива без Python. Через **«+ Новый профиль»** можно создать чистый профиль или импортировать свой `.set`. Для другого персонажа запустите клиент ещё раз и выберите другой профиль.
 
@@ -135,6 +143,10 @@ flowchart TD
 
 При обнаружении проверки присутствия клиент показывает предупреждение со звуком. Для распознанной автопроверки встроен автоматический ответ. Дождитесь подтверждения от игры **«Вы прошли проверку на ботинг»**. Ручной вопрос или проверку без подтверждения нужно обработать самому в окне проверяемого персонажа.
 
+### Банк у Аватары
+
+В подтверждённой клетке банка у Аватары — **«Веранда»** (vnum `90001`, зона «Перекресток миров», где стоит Аватара Ямерта) — клиент автоматически вкладывает наличные из строки состояния и оставляет 200 000 монет: при балансе `1145000C` уходит `вложить 945000`. Команда отправляется один раз на новый баланс и не повторяется, пока статус с той же суммой не сменится; при балансе ≤ 200 000 и в любой другой клетке (включая другую «Веранду» и городские банки) вклад не отправляется.
+
 ## Обновление установленного клиента
 
 В клиенте с кнопкой **«Обновить»** нажмите её в шапке. Клиент проверит последний стабильный релиз GitHub. Если доступна новая версия, подтвердите установку. Пакет скачается, проверится и установится автоматически. Клиент перезапустится в том же окне с выбранным профилем. Если открыты другие окна этой установки, закройте их перед установкой.
@@ -142,12 +154,12 @@ flowchart TD
 Для установки без кнопки используйте пакет обновления:
 
 1. Закройте окна клиента.
-2. Скачайте [Update 1.6](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-Update-1.6.zip) и распакуйте содержимое рядом с текущим `server.py`.
+2. Скачайте [Update 1.7](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.7/Pogonyaem-lysogo-Update-1.7.zip) и распакуйте содержимое рядом с текущим `server.py`.
 3. Запустите **`Применить обновление.cmd`**. После сообщения об успешном обновлении откройте клиент как обычно.
 
-Пакет заменяет программу, документацию и поставляемый файл общих правил `data/фк.txt`. **Профили, данные входа, личный `фк.txt`, гаги, журналы и рабочая база сохраняются.** Полный архив класса предназначен для отдельной папки. На копии клиента Олирона проверено, что после обновления профиль, аккаунт и база совпадают побайтно, а сохранённый вход доступен.
+Пакет заменяет программу и документацию. **Профили, данные входа, личный `фк.txt`, гаги, журналы и рабочая база сохраняются.** Полный архив класса предназначен для отдельной папки. На копии клиента Олирона проверено, что после обновления профиль, аккаунт и база совпадают побайтно, а сохранённый вход доступен.
 
-При первом переходе с версии 1.6 встроенная кнопка **«Обновить»** не принимает пакет с новым `data/фк.txt`: один раз обновитесь вручную пакетом обновления (распакуйте рядом с `server.py` и запустите **`Применить обновление.cmd`**). После этого обновления снова устанавливаются из клиента.
+Пакет обновления 1.7 намеренно собран в прежнем формате, поэтому его принимает кнопка **«Обновить»** и из версии 1.6. Поставляемый `data/фк.txt` входит в полный архив 1.7; в следующих обновлениях он будет заменяться вместе с программой.
 
 ## Журналы и локальные файлы
 
@@ -157,7 +169,7 @@ flowchart TD
 | `аккаунт_<имя>.txt` | Логин и пароль. Этот файл оставляйте у себя. |
 | `кнопки_<имя>.json` | Названия, алиасы, размер и положение кнопок профиля. |
 | `фк.txt` | Личные общие правила ФК рядом с профилями; обновление сохраняет файл. |
-| `data/фк.txt` | Поставляемые общие правила ФК; обновление заменяет файл версией из пакета. |
+| `data/фк.txt` | Поставляемые общие правила ФК; входит в полный архив 1.7, в следующих обновлениях заменяется версией из пакета. |
 | `гаги.txt` | Фильтры игрового вывода. |
 | `data/game.db` | Карта, карточки мобов и локальные записи, в том числе заметки к клеткам. |
 | `game_<имя>.log` | Текущий входящий текст игры без цветовых кодов. |
@@ -176,6 +188,6 @@ flowchart TD
 
 ## Для разработчиков
 
-`server.py` связывает локальный HTTP/SSE-интерфейс с игровым сервером, `index.html` содержит интерфейс, а `jmcprofile.py` разбирает алиасы и триггеры. Клиент можно запустить без лаунчера командой `python -X utf8 server.py --port 8765` и открыть `http://127.0.0.1:8765`.
+`server.py` связывает локальный HTTP/SSE-интерфейс с игровым сервером, `index.html` содержит интерфейс, `jmcprofile.py` разбирает алиасы и триггеры, `launch.py` поднимает сервер и открывает окно браузера. Клиент можно запустить без лаунчера командой `python -X utf8 server.py --port 8765` и открыть `http://127.0.0.1:8765`.
 
 История изменений — в [CHANGELOG.md](CHANGELOG.md). Лицензия — [MIT](LICENSE).
