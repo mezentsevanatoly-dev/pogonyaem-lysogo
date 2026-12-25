@@ -83,8 +83,11 @@ def jmc_pattern(p):
 
 
 class Profile:
-    def __init__(self, name, path, set_path):
+    SHIPPED_INDEX_BASE = -1_000_000
+
+    def __init__(self, name, path, set_path, base_dir=None):
         self.name, self.path, self.set_path = name, path, set_path
+        self.base_dir = base_dir or os.path.dirname(self.path)
         self.vars = {}
         self.enabled = False            # триггеры выполняются только если включено в окне
         self.load()
@@ -104,6 +107,11 @@ class Profile:
 
     def save_line(self, i, line):
         """i — номер строки (-1 — добавить); пустая line — удалить."""
+        if i is not None and i <= self.SHIPPED_INDEX_BASE:
+            return                                   # поставляемый data/фк.txt меняет только обновление
+        if i is not None and i <= -2:
+            self.save_shared(-2 - i, line)
+            return
         if i is None or i < 0:
             if line.strip():
                 self.lines.append(line.strip())
@@ -117,14 +125,28 @@ class Profile:
         self.parse()
 
     def shared_path(self):
-        """Общие триггеры группы «фк» — один файл рядом с профилями, у всех персонажей одни и те же."""
-        return os.path.join(os.path.dirname(self.path), "фк.txt")
+        """Личный общий файл фк.txt рядом с профилями: не заменяется обновлением."""
+        base_dir = getattr(self, "base_dir", None) or os.path.dirname(self.path)
+        return os.path.join(base_dir, "фк.txt")
+
+    def shipped_shared_path(self):
+        """Поставляемый файл общих правил data/фк.txt: заменяется обновлением клиента."""
+        base_dir = getattr(self, "base_dir", None) or os.path.dirname(self.path)
+        return os.path.join(base_dir, "data", "фк.txt")
+
+    @staticmethod
+    def _read_shared(path):
+        try:
+            return [x.rstrip() for x in open(path, encoding="utf-8").read().splitlines() if x.strip()]
+        except OSError:
+            return []
 
     def save_shared(self, j, line):
-        """j — номер строки в фк.txt (-1 — добавить); пустая line — удалить."""
-        if j < 0:
-            self.shared.append(line.strip())
-        elif j < len(self.shared):
+        """j — номер строки в личном фк.txt (-1 — добавить); пустая line — удалить."""
+        if j is not None and j < 0:
+            if line.strip():
+                self.shared.append(line.strip())
+        elif j is not None and 0 <= j < len(self.shared):
             if line.strip():
                 self.shared[j] = line.strip()
             else:
@@ -135,14 +157,18 @@ class Profile:
 
     def parse(self):
         self.aliases, self.actions, self.hots, self.disabled = {}, [], {}, set()
-        try:
-            self.shared = [x.rstrip() for x in open(self.shared_path(), encoding="utf-8").read().splitlines() if x.strip()]
-        except OSError:
-            self.shared = []
-        # строки фк.txt идут после строк профиля; их номер i = -2 - j (отрицательный: «лежит в общем файле»)
-        for i, ln in list(enumerate(self.lines)) + [(-2 - j, x) for j, x in enumerate(self.shared)]:
+        self.shared = self._read_shared(self.shared_path())
+        self.shipped = self._read_shared(self.shipped_shared_path())
+        # порядок правил: профиль -> личный фк.txt -> поставляемый data/фк.txt.
+        # i личного фк.txt = -2 - j; i поставляемого = SHIPPED_INDEX_BASE - k.
+        # правило с тем же шаблоном, встретившееся позже, отбрасывается: дубль команды не сработает.
+        entries = list(enumerate(self.lines))
+        entries += [(-2 - j, x) for j, x in enumerate(self.shared)]
+        entries += [(self.SHIPPED_INDEX_BASE - k, x) for k, x in enumerate(self.shipped)]
+        seen_patterns = set()
+        for i, ln in entries:
             s = ln.strip()
-            if i <= -2 and not s.startswith("#action"):
+            if i <= -2 and not s.lower().startswith("#action"):
                 continue
             if s.startswith("#group disable "):
                 self.disabled.add(s.split()[2])
@@ -159,13 +185,18 @@ class Profile:
                 if rest and rest[0].upper() == "TEXT":
                     rest = rest[1:]
                 if len(rest) >= 2:
+                    if rest[0] in seen_patterns:
+                        continue
+                    seen_patterns.add(rest[0])
                     try:
                         rx, gmap = jmc_pattern(rest[0])
                     except re.error:
                         rx, gmap = None, {}
+                    source = "profile" if i >= 0 else ("shared" if i > self.SHIPPED_INDEX_BASE else "shipped")
                     self.actions.append({"i": i, "pattern": rest[0], "body": rest[1],
                                          "prio": rest[2] if len(rest) > 2 else "5",
                                          "group": rest[3] if len(rest) > 3 else "default",
+                                         "source": source,
                                          "rx": rx, "gmap": gmap, "ok": bool(rx) and self.body_ok(rest[1])})
             elif kind == "#variable" and len(a) >= 3:
                 self.vars.setdefault(a[1], a[2])
@@ -192,7 +223,13 @@ class Profile:
                 old = next((t for t in self.actions if t["pattern"] == key), None)
             if k == "#action":                    # группа «фк» — в общий файл фк.txt (для всех персонажей), остальное — в профиль
                 to_shared = (rest[3] if len(rest) > 3 else "") == "фк"
-                if old and old["i"] <= -2:
+                if old and old["i"] <= self.SHIPPED_INDEX_BASE:
+                    # поставляемое правило не правим: личное правило с тем же шаблоном его переопределит
+                    if to_shared:
+                        self.save_shared(-1, new)
+                    else:
+                        self.save_line(-1, new)
+                elif old and old["i"] <= -2:
                     self.save_shared(-2 - old["i"], new if to_shared else "")
                     if not to_shared:
                         self.save_line(-1, new)
@@ -211,6 +248,8 @@ class Profile:
                    else next((t for t in self.actions if t["pattern"] == key), None))
             if not old:
                 return "не нашёл: " + key
+            if old["i"] <= self.SHIPPED_INDEX_BASE:
+                return "нельзя изменить: правило поставляется в data/фк.txt"
             if old["i"] <= -2:
                 self.save_shared(-2 - old["i"], "")
             else:
@@ -316,8 +355,20 @@ class Profile:
         return cmds, fired
 
     def summary(self):
-        ln = lambda i: self.lines[i] if 0 <= i < len(self.lines) else ""
+        def ln(i):
+            if i is None:
+                return ""
+            if 0 <= i < len(self.lines):
+                return self.lines[i]
+            if self.SHIPPED_INDEX_BASE < i <= -2:
+                j = -2 - i
+                return self.shared[j] if 0 <= j < len(self.shared) else ""
+            if i <= self.SHIPPED_INDEX_BASE:
+                k = self.SHIPPED_INDEX_BASE - i
+                return self.shipped[k] if 0 <= k < len(self.shipped) else ""
+            return ""
         return {"enabled": self.enabled, "file": self.path, "disabled_groups": sorted(self.disabled),
                 "aliases": [dict(a, line=ln(a["i"])) for a in self.aliases.values()],
-                "actions": [dict({k: v for k, v in t.items() if k not in ("rx", "gmap")}, line=ln(t["i"])) for t in self.actions],
+                "actions": [dict({k: v for k, v in t.items() if k not in ("rx", "gmap")}, line=ln(t["i"]))
+                            for t in self.actions],
                 "hots": [dict(h, line=ln(h["i"])) for h in self.hots.values()], "vars": self.vars}

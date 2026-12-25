@@ -12,7 +12,10 @@ import tempfile
 import urllib.request
 import zipfile
 
-FILES = ("server.py", "index.html", "jmcprofile.py", "Погоняем лысого.vbs", "README.md", "CHANGELOG.md", "VERSION")
+FILES = ("server.py", "index.html", "jmcprofile.py", "Погоняем лысого.vbs", "README.md", "CHANGELOG.md",
+         "data/фк.txt", "VERSION")
+LEGACY_FILES = ("server.py", "index.html", "jmcprofile.py", "Погоняем лысого.vbs", "README.md", "CHANGELOG.md",
+                "VERSION")
 UPDATER = "обновить.py"
 REPO = "mezentsevanatoly-dev/pogonyaem-lysogo"
 MAX_UPDATE_SIZE = 8 * 1024 * 1024
@@ -51,7 +54,11 @@ def latest_update(current: str) -> dict:
 
 
 def manifest_files(manifest: dict) -> tuple[str, ...]:
-    if not isinstance(manifest, dict) or set(manifest) not in (set(FILES), set(FILES) | {UPDATER}):
+    allowed = (
+        set(FILES), set(FILES) | {UPDATER},
+        set(LEGACY_FILES), set(LEGACY_FILES) | {UPDATER},
+    )
+    if not isinstance(manifest, dict) or set(manifest) not in allowed:
         raise ValueError("В пакете неожиданное содержимое.")
     # Write VERSION last: it indicates the new program files are installed.
     return tuple(name for name in (*FILES[:-1], UPDATER, "VERSION") if name in manifest)
@@ -73,23 +80,32 @@ def apply_update(install: Path, payload: Path) -> str:
             data = (payload / name).read_bytes()
             if hashlib.sha256(data).hexdigest() != manifest[name]:
                 raise ValueError(f"Пакет повреждён: {name}")
-            (incoming / name).write_bytes(data)
+            incoming_file = incoming / name
+            incoming_file.parent.mkdir(parents=True, exist_ok=True)
+            incoming_file.write_bytes(data)
             target = install / name
             if target.is_file():
                 existing.add(name)
-                shutil.copy2(target, previous / name)
+                previous_file = previous / name
+                previous_file.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(target, previous_file)
 
         replaced = []
         try:
             for name in names:
-                os.replace(incoming / name, install / name)
+                target = install / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(incoming / name, target)
                 replaced.append(name)
         except OSError:
             for name in reversed(replaced):
+                target = install / name
                 if name in existing:
-                    os.replace(previous / name, install / name)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(previous / name, target)
                 else:
-                    (install / name).unlink()
+                    if target.is_file():
+                        target.unlink()
             raise
 
     return (install / "VERSION").read_text(encoding="utf-8").strip()
@@ -114,7 +130,9 @@ def apply_release(install: Path, release: dict, before_install) -> str:
             raise ValueError("В пакете неожиданное содержимое.")
         (payload / "manifest.json").write_bytes(manifest)
         for name in names:
-            (payload / name).write_bytes(archive.read("обновление/" + name))
+            destination = payload / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(archive.read("обновление/" + name))
         if (payload / "VERSION").read_text(encoding="utf-8").strip() != version:
             raise ValueError("Версия в пакете отличается от версии релиза.")
         before_install()
