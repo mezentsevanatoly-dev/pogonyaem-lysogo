@@ -1870,7 +1870,7 @@ class Mud:
         self.bandage_check()                               # Зорон подлечивает Тадию перевязкой
         self.regen_keep()                                  # регенерация на обоих: кд 6 мин, живёт 30+ мин
         self.staff_check()
-        self.group_poll()                                  # таблица группы 2 раза в раунд — от клиента, а не от таймера окна браузера
+        self.group_poll()                                  # таблица группы 5 раз в раунд — от клиента, а не от таймера окна браузера
         if self.paladin_name():
             self.paladin_shelter_keep()
         if not getattr(self, "bot_resumed", False):       # после перезапуска продолжить бота с запомненного шага
@@ -2500,7 +2500,7 @@ class Mud:
                 getattr(self, "petrifying", {}).pop(nm.lower(), None)
 
     def group_poll(self):
-        """Тадия/Зорон: «гр» каждые ROUND/2 (1.25 с), пока мы в группе (таблица приходила за последние 60 с).
+        """Тадия/Зорон: «гр» каждые ROUND/5 (0.5 с), пока мы в группе (таблица приходила за последние 60 с).
         Команда «группа» в режиме «форс» идёт без очереди и задержки (справка РЕЖИМ). Таймер окна браузера (галочка
         «обновлять каждый раунд») остаётся, но на нём держаться нельзя: свёрнутое окно Chrome замедляет."""
         if self.state != "game" or ((NAME or "").lower() not in ("тадия", "зорон") and not self.paladin_name()):
@@ -2509,7 +2509,7 @@ class Mud:
         if now < getattr(self, "gp_t", 0) or now - getattr(self, "grp_tbl_t", 0) > 60 \
                 or len((self.group or {}).get("members") or []) < 2:
             return                                        # не в группе: «Вы не в группе» не спамим
-        self.gp_t = now + ROUND / 2
+        self.gp_t = now + ROUND / 5
         self.send_raw("гр")
 
     def paladin_name(self):

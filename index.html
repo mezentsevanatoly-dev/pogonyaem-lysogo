@@ -34,6 +34,7 @@ section{background:var(--panel);border:1px solid var(--brd);border-radius:8px;di
 #chat,#chk{padding:4px 8px;font-size:13px;gap:1px}#chk .cl{line-height:1.35;word-break:break-word}#chk .ts{color:#4b5262;font-size:11px;margin-right:5px}#chk .bad{color:#ff7b72}#chk .ok{color:#7ee787}
 #chat .cl{line-height:1.35;word-break:break-word}#chat .ts{color:#4b5262;font-size:11px;margin-right:5px}#chat .ch{font-weight:600;margin-right:5px}
 #desk{isolation:isolate}
+body.fixlay #desk{overflow:auto}
 #w-nav{width:156px!important;height:auto!important;max-width:100%}
 #w-nav.nav-pinned{z-index:2147483000!important}
 #w-nav .wtr{gap:5px}
@@ -57,6 +58,8 @@ section{background:var(--panel);border:1px solid var(--brd);border-radius:8px;di
 .win.hid{display:none}
 #optm{display:none;position:absolute;right:0;top:110%;z-index:99;background:var(--panel);border:1px solid var(--brd);border-radius:8px;padding:4px;min-width:200px;box-shadow:0 6px 20px #000a}
 #optm.on{display:block}#optm button{display:block;width:100%;text-align:left;border:0;background:none;padding:5px 10px}#optm button:hover{background:var(--panel2)}#optm hr{border:0;border-top:1px solid var(--brd);margin:3px 0}
+#optm label{display:flex;align-items:center;gap:6px;width:100%;padding:5px 10px;cursor:pointer;font-size:13px;white-space:nowrap}
+#optm label:hover{background:var(--panel2)}#optm label input{padding:0;margin:0}
 .gm{display:grid;grid-template-columns:minmax(80px,1.2fr) repeat(3,minmax(40px,1fr)) auto;gap:4px 8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--brd);font-size:13px}
 .gm .g5{height:7px;border-radius:3px;background:var(--brd);overflow:hidden}.gm .g5 i{display:block;height:100%}
 .gm .fl{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:3px}.gm .fl span{font-size:11px;padding:0 5px;border-radius:8px;background:var(--panel2);color:var(--mut)}.gm .fl span.y{color:var(--ok)}.gm .fl span.bad{color:var(--bad)}
@@ -130,8 +133,8 @@ form{display:flex;gap:8px;padding:8px;border-top:1px solid var(--brd)}
 table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1px solid var(--brd);text-align:left}th{color:var(--mut);font-weight:500}
 .w{display:flex;gap:8px;align-items:center;padding:3px 0}.w code{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 #alert{position:fixed;left:50%;top:60px;transform:translateX(-50%);background:var(--bad);color:#fff;padding:8px 16px;border-radius:8px;display:none;z-index:5;font-weight:600}
-@media(max-width:1000px){body{overflow:auto;display:block}main{overflow:visible}.win{position:static!important;width:auto!important;height:auto!important;resize:none;margin:6px}
- #w-con{height:60vh!important}#w-map{height:420px!important}#w-tabs{height:300px!important}}
+@media(max-width:1000px){body:not(.fixlay){overflow:auto;display:block}body:not(.fixlay) main{overflow:visible}body:not(.fixlay) .win{position:static!important;width:auto!important;height:auto!important;resize:none;margin:6px}
+ body:not(.fixlay) #w-con{height:60vh!important}body:not(.fixlay) #w-map{height:420px!important}body:not(.fixlay) #w-tabs{height:300px!important}}
 #aliasOverlay,#aliasButtons{position:absolute;inset:0;pointer-events:none}
 #aliasOverlay{z-index:2147483200}
 .alias-shortcut{position:absolute;pointer-events:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
@@ -157,9 +160,13 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1p
 .wk-row{display:flex;gap:8px;align-items:center;padding:3px 0;border-bottom:1px solid var(--brd);font-size:13px}
 .wk-row label{display:flex;gap:5px;align-items:center;min-width:130px}
 .wk-row select{flex:1;min-width:110px}
-.wk-row .wk-pfx{width:76px;min-width:70px}
+.wk-row .wk-class{width:110px;min-width:90px}
+.wk-row .wk-cast{flex:1;min-width:110px}
 .wk-row .wk-cls{font-size:11px;color:var(--mut);min-width:70px;text-align:right}
 .wk-queue{margin:8px 0;padding:6px 8px;border:1px solid var(--brd);border-radius:6px;background:var(--panel2);font-size:13px;line-height:1.5;word-break:break-word}
+.wk-alias{margin:0 0 8px;padding:6px 8px;border:1px solid var(--brd);border-radius:6px;background:var(--bg);font:12px Consolas,monospace;line-height:1.5;word-break:break-word}
+.wk-head{margin-bottom:4px}
+#walkSettings{margin-top:8px;padding-top:8px;border-top:1px solid var(--brd)}
 .wk-edit textarea{width:100%;min-height:92px;font:12px Consolas,monospace;margin:6px 0}
 #walkList{overflow:auto}
 #statusDialog,#colsDialog,#necroDialog,#setupDialog{background:var(--panel);color:var(--fg);border:1px solid var(--brd);border-radius:10px;padding:20px 24px;width:min(760px,95vw);max-height:90vh;overflow:auto}
@@ -366,7 +373,7 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1p
   <label style="font-size:12px;color:var(--mut)" title="незнакомых мобов (нет в базе) осматривать самому и записывать карточку"><input type="checkbox" id="al"> автоосмотр</label>
   <label style="font-size:12px;color:var(--mut)" title="показать загаганные и схлопнутые строки"><input type="checkbox" id="sg"> скрытое</label>
   <div id="opt" style="margin-left:auto;position:relative"><button id="optb">Опции ▾</button>
-    <div id="optm"><button data-w="w-chat">💬 Сообщения</button><button data-w="w-chk">✅ Проверки</button><button data-w="w-nav">🧭 Движение</button><button data-w="w-mm">Миникарта</button><button data-w="w-room">Комната и моб</button><button data-w="w-map">Карта зоны</button><button data-w="w-walk">🚶 Ходилка</button><button data-t="grp">👥 Группа</button><hr><button data-t="mobs">Мобы зоны</button><button data-t="walks">Спидволки</button><button data-t="rn">Заметки к клеткам</button><button data-t="prof">Алиасы и триггеры</button><button id="openFragDialog" type="button">Фраг</button><button id="openKitDialog" type="button">Комплект</button><button id="openNecroDialog" type="button" hidden>Некромант</button><button id="openStatusDialog" type="button">Строка статуса</button><button id="openColsDialog" type="button">Столбцы группы</button><button id="openAliasButtons" type="button">Кнопки алиасов</button><button data-t="hot">Хоткеи</button><hr><button id="lay">⟲ Окна по умолчанию</button></div></div>
+    <div id="optm"><button data-w="w-chat">💬 Сообщения</button><button data-w="w-chk">✅ Проверки</button><button data-w="w-nav">🧭 Движение</button><button data-w="w-mm">Миникарта</button><button data-w="w-room">Комната и моб</button><button data-w="w-map">Карта зоны</button><button data-w="w-walk">🚶 Ходилка</button><button data-t="grp">👥 Группа</button><hr><button data-t="mobs">Мобы зоны</button><button data-t="walks">Спидволки</button><button data-t="rn">Заметки к клеткам</button><button data-t="prof">Алиасы и триггеры</button><button id="openFragDialog" type="button">Фраг</button><button id="openKitDialog" type="button">Комплект</button><button id="openNecroDialog" type="button" hidden>Некромант</button><button id="openStatusDialog" type="button">Строка статуса</button><button id="openColsDialog" type="button">Столбцы группы</button><button id="openAliasButtons" type="button">Кнопки алиасов</button><button data-t="hot">Хоткеи</button><hr><label id="fixLayRow" title="Размеры и позиции панелей сохраняются в пикселях: при растягивании окна добавляется свободное место, при сужении рабочее поле прокручивается"><input type="checkbox" id="fixLay"> 📐 Фиксировать размеры панелей</label><button id="lay">⟲ Окна по умолчанию</button></div></div>
   <button id="rst" title="Закрыть клиента, открыть заново с этим же профилем и войти в игру">⟳ Перезапуск</button>
   <button id="btn" title="F12">Подключиться</button>
   <button id="accountOpen" type="button" title="Изменить логин и пароль профиля">Данные входа</button>
@@ -399,20 +406,27 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1p
     </section>
     <section class="win" id="w-walk"><div class="wt"><span>Ходилка</span><span class="wx" data-close="w-walk" title="закрыть">✕</span></div>
       <div class="wbody" id="walkb" style="padding:6px 8px">
-        <div class="wk-top">
+        <div class="wk-top wk-head">
           <label>Направление <select id="walkDir"></select></label>
-          <label title="первой командой: гг !приказ все <направление>"><input type="checkbox" id="walkByki"> Бяки</label>
-          <label title="показывать в списке только отмеченных"><input type="checkbox" id="walkOnly"> Только отмеченные</label>
-          <button type="button" id="walkEditBtn">Классы</button>
+          <button type="button" id="walkSend" class="p">Отправить</button>
+          <button type="button" id="walkSettingsBtn">Настройки группы</button>
         </div>
-        <div id="walkList"></div>
-        <div id="walkEditor" class="wk-edit" hidden>
-          <div style="font-size:11px;color:var(--mut)">Строка: Класс: Имя1, Имя2 | заклинание1, заклинание2</div>
-          <textarea id="walkClassesText" spellcheck="false"></textarea>
-          <div style="display:flex;gap:6px"><button type="button" id="walkClassesSave" class="p">Сохранить</button><button type="button" id="walkClassesReset">По умолчанию</button></div>
+        <div id="walkAlias" class="wk-alias" title="Краткая запись цепочки; на самом деле уходит: сказать <имя> !<команда>"></div>
+        <div id="walkSettings" hidden>
+          <div class="wk-top">
+            <label title="первой командой: гг !приказ все <направление>"><input type="checkbox" id="walkByki"> Бяки</label>
+            <label title="показывать в списке только отмеченных"><input type="checkbox" id="walkOnly"> Только отмеченные</label>
+            <button type="button" id="walkEditBtn">Классы</button>
+          </div>
+          <div id="walkList"></div>
+          <div id="walkEditor" class="wk-edit" hidden>
+            <div style="font-size:11px;color:var(--mut)">Строка: Класс: Имя1, Имя2 | команда1, команда2 (например, к тем.рит)</div>
+            <textarea id="walkClassesText" spellcheck="false"></textarea>
+            <div style="display:flex;gap:6px"><button type="button" id="walkClassesSave" class="p">Сохранить</button><button type="button" id="walkClassesReset">По умолчанию</button></div>
+          </div>
+          <div id="walkQueue" class="wk-queue"></div>
         </div>
-        <div id="walkQueue" class="wk-queue"></div>
-        <button id="walkSend" type="button" class="p">Отправить</button>
+        <datalist id="walkClassNames"></datalist>
       </div>
     </section>
 </main>
@@ -1465,54 +1479,75 @@ setInterval(async()=>{for(const p of [8765,8766,8767,8768,8769,8770]){if(String(
  OTHER[document.title.split(' — ')[0]]=LAST_ST;if(GROUP)drawGroup()},5000);
 // ================= ходилка =================
 const WALK_CLASSES_DEFAULT=[
- {name:'Некроманты',spells:['доми','оковы.безм','оковы.тьмы','мас.вред'],members:['Карис','Барг','Крайс']},
- {name:'Маги',spells:['слово.равновесия','фраг'],members:['Съезо','Элронг']},
- {name:'ДК',spells:['тем.рит','мас.слеп','мас.вред'],members:['Цвахер','Мряка','Кевлин']}];
-const WALK_PREFIX_DEFAULT={'цвахер':'цва','тэйрос':'тэй','крайс':'крайс','карис':'кар','съезо':'маг','элронг':'баха','мряка':'мряка'};
-const WALK_DIRS=[['Север','с'],['Восток','в'],['Юг','ю'],['Запад','з'],['Вверх','вв'],['Вниз','вн']];
-let WALK={order:[],casts:{},prefixes:{},byki:false,only:false,dir:'Восток',classes:null};
+ {name:'Некроманты',spells:['к доми','к оковы.безм','к оковы.тьмы','к мас.вред'],members:['Карис','Барг','Крайс']},
+ {name:'Маги',spells:['к слово.равновесия','к фраг'],members:['Съезо','Элронг']},
+ {name:'ДК',spells:['к тем.рит','к мас.слеп','к мас.вред'],members:['Цвахер','Мряка','Кевлин']}];
+const WALK_SHORT_DEFAULT={'мряка':'мря','цвахер':'цва','крайс':'крайс','барг':'барг','тэйрос':'тэй','карис':'кар','съезо':'маг','элронг':'баха','штыра':'шты','олирон':'оли','сьерон':'сер','дэзжи':'вип','мералион':'мера','дакус':'дак','аниен':'аня','денар':'ден'};
+const WALK_DIRS=[['Север','с'],['Восток','в'],['Юг','ю'],['Запад','з'],['Вверх','вв'],['Вниз','вн'],['Войти','войти']];
+let WALK={order:[],casts:{},charClasses:{},byki:false,only:false,dir:'Восток',classes:null};
 try{const saved=JSON.parse(localStorage.getItem('walk_classes_v1'));if(Array.isArray(saved)&&saved.length)WALK.classes=saved}catch(e){}
-try{const saved=JSON.parse(localStorage.getItem('walk_prefixes_v1'));if(saved&&typeof saved==='object'&&!Array.isArray(saved))WALK.prefixes=saved}catch(e){}
+try{const saved=JSON.parse(localStorage.getItem('walk_order_v1'));if(Array.isArray(saved))WALK.order=saved.filter(x=>typeof x==='string')}catch(e){}
+try{const saved=JSON.parse(localStorage.getItem('walk_casts_v1'));if(saved&&typeof saved==='object'&&!Array.isArray(saved))WALK.casts=saved}catch(e){}
+try{const saved=JSON.parse(localStorage.getItem('walk_char_classes_v1'));if(saved&&typeof saved==='object'&&!Array.isArray(saved))WALK.charClasses=saved}catch(e){}
+try{WALK.byki=localStorage.getItem('walk_byki_v1')==='1'}catch(e){}
 try{WALK.only=localStorage.getItem('walk_only_v1')==='1'}catch(e){}
+try{if(WALK.classes&&localStorage.getItem('walk_classes_v2')!=='1'){WALK.classes=WALK.classes.map(c=>({...c,spells:(c.spells||[]).map(v=>{const s=String(v||'').trim();return s&&!/^к\s+/i.test(s)?'к '+s:s})}));localStorage.setItem('walk_classes_v1',JSON.stringify(WALK.classes))}if(localStorage.getItem('walk_classes_v2')!=='1')localStorage.setItem('walk_classes_v2','1')}catch(e){}
 const walkClasses=()=>WALK.classes||WALK_CLASSES_DEFAULT;
 const walkNorm=m=>(m.name||m.real||'').replace(/^\d+\s+/,'').replace(/\*/g,'').trim();
 function walkMembers(){return GROUP&&GROUP.members?[...new Set(GROUP.members.map(walkNorm).filter(Boolean))]:[]}
-function walkClassOf(name){const n=name.toLowerCase();return walkClasses().find(c=>c.members.some(m=>m.toLowerCase()===n))||null}
-function walkAliasPrefixes(){const out={};try{if(PROF&&Array.isArray(PROF.aliases)){for(const a of PROF.aliases){const m=String(a.body||'').trim().match(/^ск\s+(\S+)\s+!%0$/i);if(m)out[m[1].toLowerCase()]=String(a.name||'').trim()}}}catch(e){}return out}
-function walkPrefix(name){const key=name.toLowerCase();const custom=String(WALK.prefixes[key]||'').trim();if(custom)return custom;if(WALK_PREFIX_DEFAULT[key])return WALK_PREFIX_DEFAULT[key];const aliases=walkAliasPrefixes();if(aliases[key])return aliases[key];return key}
-function setWalkPrefix(name,value){const key=name.toLowerCase(),v=String(value||'').trim();if(v)WALK.prefixes[key]=v;else delete WALK.prefixes[key];try{if(Object.keys(WALK.prefixes).length)localStorage.setItem('walk_prefixes_v1',JSON.stringify(WALK.prefixes));else localStorage.removeItem('walk_prefixes_v1')}catch(e){}drawWalkQueue()}
+function walkClassOf(name){
+ const key=String(name||'');const classes=walkClasses();
+ if(Object.prototype.hasOwnProperty.call(WALK.charClasses,key)){
+  const v=String(WALK.charClasses[key]??'').trim();if(!v)return null;
+  return classes.find(c=>c.name.toLowerCase()===v.toLowerCase())||null;
+ }
+ const n=key.toLowerCase();return classes.find(c=>c.members.some(m=>m.toLowerCase()===n))||null;
+}
+function walkDefaultClass(name){const n=String(name||'').toLowerCase();const c=walkClasses().find(c=>c.members.some(m=>m.toLowerCase()===n));return c?c.name:''}
+function walkClassValue(name){return Object.prototype.hasOwnProperty.call(WALK.charClasses,name)?String(WALK.charClasses[name]??''):walkDefaultClass(name)}
+function walkSetClass(name,value){WALK.charClasses[name]=String(value??'').trim();walkSaveCharClasses()}
+function walkSaveSelection(){try{localStorage.setItem('walk_order_v1',JSON.stringify(WALK.order))}catch(e){}}
+function walkSaveCasts(){try{const o={};for(const k of Object.keys(WALK.casts)){const v=String(WALK.casts[k]||'').trim();if(v)o[k]=v}if(Object.keys(o).length)localStorage.setItem('walk_casts_v1',JSON.stringify(o));else localStorage.removeItem('walk_casts_v1')}catch(e){}}
+function walkSaveCharClasses(){try{const o={};for(const k of Object.keys(WALK.charClasses)){o[k]=String(WALK.charClasses[k]??'').trim()}if(Object.keys(o).length)localStorage.setItem('walk_char_classes_v1',JSON.stringify(o));else localStorage.removeItem('walk_char_classes_v1')}catch(e){}}
+function walkShortCast(cast){return String(cast||'').trim().replace(/^к\s+/i,'')}
+function fillWalkCastHints(dl,cls){if(!dl)return;dl.innerHTML='';if(cls)cls.spells.forEach(v=>{const o=document.createElement('option');o.value=v;dl.appendChild(o)})}
+function walkShort(name){const k=String(name||'').toLowerCase();return WALK_SHORT_DEFAULT[k]||(k.length>4?k.slice(0,3):k)}
 function walkDirCmd(){const d=WALK_DIRS.find(x=>x[0]===WALK.dir);return d?d[1]:'в'}
-function walkValidCast(name){const cls=walkClassOf(name);const c=WALK.casts[name]||'';return cls&&cls.spells.includes(c)?c:''}
-function walkPruneCasts(){for(const k of Object.keys(WALK.casts)){if(!walkValidCast(k))delete WALK.casts[k]}}
+function walkValidCast(name){return String(WALK.casts[name]||'').trim()}
+function walkPruneCasts(){for(const k of Object.keys(WALK.casts)){if(!String(WALK.casts[k]||'').trim())delete WALK.casts[k]}}
 function walkSteps(){const steps=[];if(WALK.byki)steps.push({kind:'byki',label:'Бяки'});for(const name of WALK.order){if(!walkMembers().includes(name))continue;steps.push({kind:'char',name,cast:walkValidCast(name)})}return steps}
-function walkChain(){const d=walkDirCmd(),parts=[];if(WALK.byki)parts.push('гг !приказ все '+d);for(const name of WALK.order){if(!walkMembers().includes(name))continue;const p=walkPrefix(name),cast=walkValidCast(name);parts.push(p+' '+d);if(cast)parts.push(p+' к '+cast)}return parts.join('; ')}
+function walkChain(){const d=walkDirCmd(),parts=[];if(WALK.byki)parts.push('гг !приказ все '+d);for(const name of WALK.order){if(!walkMembers().includes(name))continue;const cast=walkValidCast(name);parts.push('сказать '+name+' !'+d);if(cast)parts.push('сказать '+name+' !'+cast)}return parts.join('; ')}
+function walkShortChain(){const d=walkDirCmd(),parts=[];if(WALK.byki)parts.push('гг !приказ все '+d);for(const name of WALK.order){if(!walkMembers().includes(name))continue;const s=walkShort(name),cast=walkShortCast(walkValidCast(name));parts.push(s+' '+d);if(cast)parts.push(s+' '+cast)}return parts.join('; ')}
 function walkClassesText(){return walkClasses().map(c=>c.name+': '+c.members.join(', ')+' | '+c.spells.join(', ')).join('\n')}
-function parseWalkClasses(text){const out=[];for(const raw of text.split(/\r?\n/)){const line=raw.trim();if(!line)continue;const m=line.match(/^(.+?):\s*(.*?)\s*\|\s*(.*)$/);if(!m)return null;const members=m[2].split(',').map(x=>x.trim()).filter(Boolean),spells=m[3].split(',').map(x=>x.trim()).filter(Boolean);if(!m[1].trim()||!members.length||!spells.length)return null;out.push({name:m[1].trim(),members,spells})}return out.length?out:null}
-function drawWalkQueue(){const box=$('walkQueue');if(!box)return;const steps=walkSteps(),nums='①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';let n=0;const view=steps.map(s=>{const i=++n;return (nums[i-1]||('('+i+')'))+' '+(s.kind==='byki'?s.label:s.name+(s.cast?' · '+s.cast:''))});box.textContent=WALK.dir+' → '+(view.length?view.join(' → '):'пусто')}
-function drawWalk(){const list=$('walkList');if(!list)return;const names=walkMembers();WALK.order=WALK.order.filter(n=>names.includes(n));const only=$('walkOnly');if(only)only.checked=!!WALK.only;list.innerHTML='';
+function parseWalkClasses(text){const out=[];for(const raw of text.split(/\r?\n/)){const line=raw.trim();if(!line)continue;const m=line.match(/^(.+?):\s*(.*?)\s*\|\s*(.*)$/);if(!m)return null;const members=m[2].split(',').map(x=>x.trim()).filter(Boolean),spells=m[3].split(',').map(x=>x.trim()).filter(Boolean).map(v=>/^к\s+/i.test(v)?v:'к '+v);if(!m[1].trim()||!members.length||!spells.length)return null;out.push({name:m[1].trim(),members,spells})}return out.length?out:null}
+function drawWalkQueue(){const box=$('walkQueue');if(!box)return;const steps=walkSteps(),nums='①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';let n=0;const view=steps.map(s=>{const i=++n;return (nums[i-1]||('('+i+')'))+' '+(s.kind==='byki'?s.label:s.name+(s.cast?' · '+s.cast:''))});box.textContent=WALK.dir+' → '+(view.length?view.join(' → '):'пусто');const alias=$('walkAlias');if(alias)alias.textContent=walkShortChain()||'пусто'}
+function drawWalk(){const list=$('walkList');if(!list)return;const names=walkMembers();const cdl=$('walkClassNames');if(cdl){cdl.innerHTML='';walkClasses().forEach(c=>{const o=document.createElement('option');o.value=c.name;cdl.appendChild(o)})}const only=$('walkOnly');if(only)only.checked=!!WALK.only;list.innerHTML='';
  if(!names.length){const d=document.createElement('div');d.style.cssText='color:var(--mut)';d.textContent='Нет данных — нажмите «гр».';list.appendChild(d);drawWalkQueue();return}
  const shown=WALK.only?names.filter(n=>WALK.order.includes(n)):names;
  if(!shown.length){const d=document.createElement('div');d.style.cssText='color:var(--mut)';d.textContent='Нет отмеченных.';list.appendChild(d)}
- shown.forEach(name=>{const row=document.createElement('div');row.className='wk-row';const lab=document.createElement('label');const cb=document.createElement('input');cb.type='checkbox';cb.checked=WALK.order.includes(name);cb.onchange=()=>{WALK.order=WALK.order.filter(x=>x!==name);if(cb.checked)WALK.order.push(name);drawWalk()};const sp=document.createElement('span');sp.textContent=name;lab.append(cb,sp);row.appendChild(lab);
-  const pfx=document.createElement('input');pfx.type='text';pfx.className='wk-pfx';pfx.value=walkPrefix(name);pfx.title='Командный префикс персонажа';pfx.onchange=()=>{setWalkPrefix(name,pfx.value);drawWalk()};row.appendChild(pfx);
-  const sel=document.createElement('select');const none=document.createElement('option');none.value='';none.textContent='Без каста';sel.appendChild(none);const cls=walkClassOf(name);if(cls)cls.spells.forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;sel.appendChild(o)});sel.value=walkValidCast(name);sel.onchange=()=>{if(sel.value)WALK.casts[name]=sel.value;else delete WALK.casts[name];drawWalkQueue()};row.appendChild(sel);
-  const cs=document.createElement('span');cs.className='wk-cls';cs.textContent=cls?cls.name:'без класса';row.appendChild(cs);list.appendChild(row)});
+ shown.forEach(name=>{const row=document.createElement('div');row.className='wk-row';const lab=document.createElement('label');const cb=document.createElement('input');cb.type='checkbox';cb.checked=WALK.order.includes(name);cb.onchange=()=>{WALK.order=WALK.order.filter(x=>x!==name);if(cb.checked)WALK.order.push(name);walkSaveSelection();drawWalk()};const sp=document.createElement('span');sp.textContent=name;lab.append(cb,sp);row.appendChild(lab);
+   const cls=walkClassOf(name);
+   const clsInp=document.createElement('input');clsInp.type='text';clsInp.className='wk-class';clsInp.value=walkClassValue(name);clsInp.placeholder='класс (вручную)';clsInp.title='Класс персонажа; можно выбрать из списка или вписать вручную';clsInp.setAttribute('list','walkClassNames');row.appendChild(clsInp);
+   const cast=document.createElement('input');cast.type='text';cast.className='wk-cast';cast.value=WALK.casts[name]||'';cast.placeholder='каст, напр. к тем.рит';cast.title='Полная команда: например, к тем.рит; можно вписать вручную';const dl=document.createElement('datalist');dl.id='walkCasts_'+Math.random().toString(36).slice(2);fillWalkCastHints(dl,cls);cast.setAttribute('list',dl.id);cast.oninput=()=>{const v=cast.value.trim();if(v)WALK.casts[name]=v;else delete WALK.casts[name];walkSaveCasts();drawWalkQueue()};row.appendChild(cast);row.appendChild(dl);
+   clsInp.oninput=()=>{walkSetClass(name,clsInp.value);fillWalkCastHints(dl,walkClassOf(name))};
+   list.appendChild(row)});
  const dir=$('walkDir');if(dir&&!dir.options.length){WALK_DIRS.forEach(([label])=>{const o=document.createElement('option');o.value=label;o.textContent=label;dir.appendChild(o)});dir.value=WALK.dir}
  drawWalkQueue()}
 function setWalkDir(v){if(WALK_DIRS.some(x=>x[0]===v)){WALK.dir=v;const d=$('walkDir');if(d)d.value=v;drawWalkQueue()}}
-function setWalkByki(on){WALK.byki=!!on;const b=$('walkByki');if(b)b.checked=!!on;drawWalkQueue()}
+function setWalkByki(on){WALK.byki=!!on;const b=$('walkByki');if(b)b.checked=!!on;try{localStorage.setItem('walk_byki_v1',WALK.byki?'1':'0')}catch(e){}drawWalkQueue()}
 function setWalkOnly(on){WALK.only=!!on;const b=$('walkOnly');if(b)b.checked=!!on;try{localStorage.setItem('walk_only_v1',WALK.only?'1':'0')}catch(e){}drawWalk()}
 function sendWalk(){const chain=walkChain();if(!chain)return;sendCmds(chain)}
 function initWalk(){const dir=$('walkDir');if(dir){WALK_DIRS.forEach(([label])=>{const o=document.createElement('option');o.value=label;o.textContent=label;dir.appendChild(o)});dir.value=WALK.dir;dir.onchange=()=>setWalkDir(dir.value)}
- const byki=$('walkByki');if(byki)byki.onchange=()=>setWalkByki(byki.checked);
+ const byki=$('walkByki');if(byki){byki.checked=!!WALK.byki;byki.onchange=()=>setWalkByki(byki.checked)}
  const only=$('walkOnly');if(only){only.checked=!!WALK.only;only.onchange=()=>setWalkOnly(only.checked)}
  const sed=$('walkSend');if(sed)sed.onclick=sendWalk;
+ const sb=$('walkSettingsBtn'),sp=$('walkSettings');if(sb&&sp)sb.onclick=()=>{sp.hidden=!sp.hidden;sb.textContent=sp.hidden?'Настройки группы':'Скрыть настройки';drawWalk()};
  const eb=$('walkEditBtn'),ed=$('walkEditor'),ta=$('walkClassesText');if(eb)eb.onclick=()=>{ed.hidden=!ed.hidden;if(!ed.hidden)ta.value=walkClassesText()};
- if($('walkClassesSave'))$('walkClassesSave').onclick=()=>{const parsed=parseWalkClasses(ta.value);if(!parsed){alert('Неверный формат. Строка: Класс: Имя1, Имя2 | заклинание1, заклинание2');return}WALK.classes=parsed;try{localStorage.setItem('walk_classes_v1',JSON.stringify(parsed))}catch(e){}walkPruneCasts();drawWalk()};
+ if($('walkClassesSave'))$('walkClassesSave').onclick=()=>{const parsed=parseWalkClasses(ta.value);if(!parsed){alert('Неверный формат. Строка: Класс: Имя1, Имя2 | команда1, команда2 (например, к тем.рит)');return}WALK.classes=parsed;try{localStorage.setItem('walk_classes_v1',JSON.stringify(parsed))}catch(e){}walkPruneCasts();drawWalk()};
  if($('walkClassesReset'))$('walkClassesReset').onclick=()=>{WALK.classes=null;try{localStorage.removeItem('walk_classes_v1')}catch(e){}walkPruneCasts();ta.value=walkClassesText();drawWalk()};
  drawWalk()}
 initWalk();
-window.walkDebug={get state(){return WALK},get classes(){return walkClasses()},get group(){return GROUP},setGroup(g){GROUP=g;drawWalk()},setSelected(names){WALK.order=[...names];drawWalk()},setCast(name,v){if(v)WALK.casts[name]=v;else delete WALK.casts[name];drawWalk()},setPrefix(name,v){setWalkPrefix(name,v);drawWalk()},setOnly(on){setWalkOnly(on)},prefix:walkPrefix,validCast:walkValidCast,prune:walkPruneCasts,chain:walkChain,dirs:WALK_DIRS};
+window.walkDebug={get state(){return WALK},get classes(){return walkClasses()},get group(){return GROUP},setGroup(g){GROUP=g;drawWalk()},setSelected(names){WALK.order=[...names];walkSaveSelection();drawWalk()},setCast(name,v){if(v)WALK.casts[name]=v;else delete WALK.casts[name];walkSaveCasts();drawWalk()},setClass(name,v){walkSetClass(name,v);drawWalk()},setOnly(on){setWalkOnly(on)},setDir(v){setWalkDir(v)},short:walkShort,shortCast:walkShortCast,shortChain:walkShortChain,validCast:walkValidCast,prune:walkPruneCasts,chain:walkChain,dirs:WALK_DIRS};
 let LAST_ST={};
 let mobsRequest=0;
 async function loadMobs(){
@@ -1597,18 +1632,60 @@ addEventListener('keydown',e=>{if(!hotOn||e.metaKey||e.key==='F5'||cmd.type==='p
  if(!HOT[k]){if(np&&!e.ctrlKey&&!e.altKey)e.preventDefault();return}   // клавиши нумпада (кроме Enter) в строку не печатаются никогда
  e.preventDefault();sendCmds(HOT[k])});
 
-// ================= окна: свободные; размер и положение хранятся долями рабочего поля и масштабируются вместе с окном приложения =================
+// ================= окна: свободные; обычный режим — доли рабочего поля (масштабируются вместе с окном), «Фиксировать размеры панелей» — пиксели =================
 // тащить — за заголовок; менять размер — за любой край и угол; ⟳ — повернуть (поменять ширину и высоту); ✕ — закрыть (вернуть — в «Опции»)
 const WINS=['w-con','w-mm','w-nav','w-room','w-map','w-chat','w-grp','w-tabs','w-chk','w-walk'],LKEY='free_v1_'+location.port;let layOn=false;
-const DEFLAY={pos:{'w-con':[0,0,.46,1],'w-mm':[.465,0,.19,.32],'w-nav':[.655,0,.13,.32],'w-room':[.785,0,.215,.32],'w-map':[.465,.325,.535,.34],'w-chat':[.465,.67,.30,.33],'w-grp':[.77,.67,.23,.33],'w-tabs':[.55,.3,.42,.55],'w-chk':[.465,.67,.30,.33],'w-walk':[.465,.325,.535,.34]},hid:{'w-tabs':1,'w-chk':1,'w-walk':1},navPinned:true};
+const DEFLAY={pos:{'w-con':[0,0,.46,1],'w-mm':[.465,0,.19,.32],'w-nav':[.655,0,.13,.32],'w-room':[.785,0,.215,.32],'w-map':[.465,.325,.535,.34],'w-chat':[.465,.67,.30,.33],'w-grp':[.77,.67,.23,.33],'w-tabs':[.55,.3,.42,.55],'w-chk':[.465,.67,.30,.33],'w-walk':[.465,.325,.535,.34]},hid:{'w-tabs':1,'w-chk':1,'w-walk':1},navPinned:true,fixed:false};
 let LAY=JSON.parse(JSON.stringify(DEFLAY));
-try{const s=JSON.parse(localStorage.getItem(LKEY));if(s&&s.pos){LAY=Object.assign(LAY,s);LAY.pos=Object.assign({},DEFLAY.pos,s.pos);LAY.hid=Object.assign({},DEFLAY.hid,s.hid)}}catch(e){}
+try{const s=JSON.parse(localStorage.getItem(LKEY));if(s&&s.pos){LAY=Object.assign(LAY,s);LAY.pos=Object.assign({},DEFLAY.pos,s.pos);LAY.hid=Object.assign({},DEFLAY.hid,s.hid);LAY.fixed=s.fixed===true}}catch(e){}
+document.body.classList.toggle('fixlay',LAY.fixed===true);
 const MINW=150,MINH=80;
 function wide(){return innerWidth>1000}
+function fixedMode(){return LAY.fixed===true}
 function place(e,[x,y,w,h]){Object.assign(e.style,{left:Math.round(x)+'px',top:Math.round(y)+'px',width:Math.max(0,Math.round(w))+'px',height:Math.max(0,Math.round(h))+'px'})}
 function saveLayout(){if(!layOn)return;WINS.forEach(id=>{LAY.hid[id]=$(id).classList.contains('hid')?1:0});try{localStorage.setItem(LKEY,JSON.stringify(LAY));saveWindowSetting('layout',JSON.stringify(LAY))}catch(e){}}
-function storePos(id){const e=$(id),d=$('desk'),W=d.clientWidth||1,H=d.clientHeight||1;LAY.pos[id]=[e.offsetLeft/W,e.offsetTop/H,e.offsetWidth/W,e.offsetHeight/H]}
-function tile(){if(!wide())return;const d=$('desk'),W=d.clientWidth,H=d.clientHeight;
+function storePos(id){const e=$(id);if(fixedMode()){LAY.pos[id]=[e.offsetLeft,e.offsetTop,e.offsetWidth,e.offsetHeight];return}const d=$('desk'),W=d.clientWidth||1,H=d.clientHeight||1;LAY.pos[id]=[e.offsetLeft/W,e.offsetTop/H,e.offsetWidth/W,e.offsetHeight/H]}
+function normToPx(pos,id,W,H){
+ let [x,y,w,h]=(Array.isArray(pos)?pos:DEFLAY.pos[id]).map(Number);
+ if(![x,y,w,h].every(Number.isFinite))[x,y,w,h]=DEFLAY.pos[id].map(Number);
+ W=W||1;H=H||1;
+ if(id==='w-nav'){w=156;h=Math.max(MINH,h*H)}else{w=Math.max(MINW,w*W);h=Math.max(MINH,h*H)}
+ x=Math.max(-w+60,Math.min(W-60,x*W));y=Math.max(0,Math.min(H-24,y*H));
+ return [Math.round(x),Math.round(y),Math.round(w),Math.round(h)];
+}
+function fixedCapture(){
+ const d=$('desk');
+ if(wide()&&!document.body.classList.contains('fixlay')){
+  const W=d.clientWidth||innerWidth||1,H=d.clientHeight||innerHeight||1,next={};
+  WINS.forEach(id=>{const e=$(id);next[id]=e.classList.contains('hid')?normToPx(LAY.pos[id],id,W,H):[e.offsetLeft,e.offsetTop,e.offsetWidth,e.offsetHeight]});
+  return next;
+ }
+ document.body.classList.add('fixlay');
+ d.style.overflow='hidden';
+ const W=d.clientWidth||innerWidth||1,H=d.clientHeight||innerHeight||1,next={};
+ WINS.forEach(id=>{next[id]=normToPx(LAY.pos[id],id,W,H)});
+ d.style.overflow='';
+ document.body.classList.remove('fixlay');
+ return next;
+}
+function repairFixedLayout(){
+ if(!fixedMode())return;
+ const d=$('desk'),W=d.clientWidth||innerWidth||1,H=d.clientHeight||innerHeight||1;
+ WINS.forEach(id=>{const p=LAY.pos[id];
+  if(!Array.isArray(p)||p.length!==4||!p.every(Number.isFinite)||(Math.abs(Number(p[2]))<=2&&Math.abs(Number(p[3]))<=2))LAY.pos[id]=normToPx(DEFLAY.pos[id],id,W,H);
+ });
+}
+function tile(){const d=$('desk');
+ if(fixedMode()){
+  const W=d.clientWidth||innerWidth||1,H=d.clientHeight||innerHeight||1;
+  WINS.forEach(id=>{const e=$(id);if(e.classList.contains('hid'))return;let [x,y,w,h]=(LAY.pos[id]||DEFLAY.pos[id]).map(Number);
+   if(![x,y,w,h].every(Number.isFinite))[x,y,w,h]=normToPx(DEFLAY.pos[id],id,W,H);
+   if(id==='w-nav'){w=156;h=e.offsetHeight||h}
+   place(e,[x,y,w,h])});
+  layOn=true;draw();drawMini(lastMini);return;
+ }
+ if(!wide())return;
+ const W=d.clientWidth,H=d.clientHeight;
  WINS.forEach(id=>{const e=$(id);if(e.classList.contains('hid'))return;let [x,y,w,h]=LAY.pos[id].map(Number);
   w=id==='w-nav'?156:Math.max(MINW,w*W);h=id==='w-nav'?e.offsetHeight:Math.max(MINH,h*H);x=Math.max(-w+60,Math.min(W-60,x*W));y=Math.max(0,Math.min(H-24,y*H));place(e,[x,y,w,h])});
  layOn=true;draw();drawMini(lastMini)}
@@ -1623,33 +1700,72 @@ $('navPin').onclick=()=>{
  applyNavPin();
  saveLayout();
 };
-function applyLayout(){WINS.forEach(id=>$(id).classList.toggle('hid',!!LAY.hid[id]));applyNavPin();compass(lastEx);tile()}
+function applyLayout(){
+ document.body.classList.toggle('fixlay',fixedMode());
+ const fl=$('fixLay');if(fl)fl.checked=fixedMode();
+ WINS.forEach(id=>$(id).classList.toggle('hid',!!LAY.hid[id]));applyNavPin();compass(lastEx);tile()
+}
+function setFixedMode(on){
+ on=!!on;
+ if(on===fixedMode()){applyLayout();return}
+ const d=$('desk');
+ if(on){
+  const next=fixedCapture();
+  LAY.pos=next;LAY.fixed=true;document.body.classList.add('fixlay');
+ }else{
+  const prevOverflow=d.style.overflow;d.style.overflow='hidden';
+  const W=d.clientWidth||innerWidth||1,H=d.clientHeight||innerHeight||1,next={};
+  WINS.forEach(id=>{const p=(LAY.pos[id]||DEFLAY.pos[id]).map(Number);next[id]=[p[0]/W,p[1]/H,p[2]/W,p[3]/H]});
+  d.style.overflow=prevOverflow;
+  LAY.pos=next;LAY.fixed=false;document.body.classList.remove('fixlay');d.scrollLeft=0;d.scrollTop=0;
+ }
+ applyLayout();saveLayout();
+}
+function resetLayout(){
+ const wasFixed=fixedMode();
+ LAY=JSON.parse(JSON.stringify(DEFLAY));LAY.fixed=wasFixed;
+ try{localStorage.removeItem(LKEY)}catch(e){}
+ if(wasFixed){const d=$('desk'),prev=d.style.overflow;d.style.overflow='hidden';const W=d.clientWidth||innerWidth||1,H=d.clientHeight||innerHeight||1,pos={};WINS.forEach(id=>{pos[id]=normToPx(DEFLAY.pos[id],id,W,H)});d.style.overflow=prev;LAY.pos=pos}
+ applyLayout();if(wasFixed){const d=$('desk');d.scrollLeft=0;d.scrollTop=0}saveLayout();
+}
 WINS.forEach(id=>{const e=$(id),t=e.querySelector('.wt');
  if(id!=='w-nav')['n','s','e','w','ne','nw','se','sw'].forEach(d=>{const r=document.createElement('i');r.className='rz rz-'+d;r.dataset.d=d;e.appendChild(r)});
  e.addEventListener('pointerdown',()=>{e.style.zIndex=++ZW},true);
  // правая часть заголовка: свои кнопки окна, ⟳, ✕
  const rb=document.createElement('span');rb.className='wr';rb.title='повернуть: поменять ширину и высоту окна (горизонтальная ⇄ вертикальная)';rb.textContent='⟳';
  rb.onclick=()=>{const dk=$('desk'),W=dk.clientWidth,H=dk.clientHeight,cx=e.offsetLeft+e.offsetWidth/2,cy=e.offsetTop+e.offsetHeight/2;
-  const w=Math.max(MINW,Math.min(e.offsetHeight,W)),h=Math.max(MINH,Math.min(e.offsetWidth,H));
-  place(e,[Math.max(0,Math.min(W-w,cx-w/2)),Math.max(0,Math.min(H-h,cy-h/2)),w,h]);storePos(id);saveLayout()};
+  if(fixedMode()){
+   const w=Math.max(MINW,e.offsetHeight),h=Math.max(MINH,e.offsetWidth);
+   place(e,[Math.max(0,cx-w/2),Math.max(0,cy-h/2),w,h]);
+  }else{
+   const w=Math.max(MINW,Math.min(e.offsetHeight,W)),h=Math.max(MINH,Math.min(e.offsetWidth,H));
+   place(e,[Math.max(0,Math.min(W-w,cx-w/2)),Math.max(0,Math.min(H-h,cy-h/2)),w,h]);
+  }
+  storePos(id);saveLayout()};
  const g=document.createElement('span');g.className='wtr';t.querySelectorAll('.wopt,.wm').forEach(n=>g.appendChild(n));if(id!=='w-nav')g.appendChild(rb);const wx=t.querySelector('.wx');if(wx)g.appendChild(wx);t.appendChild(g);
- t.addEventListener('pointerdown',ev=>{if(!wide()||ev.target.closest('.wx,.wr,.wm,.wopt,input,button,select'))return;ev.preventDefault();t.setPointerCapture(ev.pointerId);
-  const sx=ev.clientX,sy=ev.clientY,ox=e.offsetLeft,oy=e.offsetTop,dk=$('desk'),W=dk.clientWidth,H=dk.clientHeight;e.classList.add('drag');
-  const mv=m=>{const x=Math.max(-e.offsetWidth+60,Math.min(W-60,ox+m.clientX-sx)),y=Math.max(0,Math.min(H-24,oy+m.clientY-sy));e.style.left=x+'px';e.style.top=y+'px'};
+ t.addEventListener('pointerdown',ev=>{if((!wide()&&!fixedMode())||ev.target.closest('.wx,.wr,.wm,.wopt,input,button,select'))return;ev.preventDefault();t.setPointerCapture(ev.pointerId);
+  const sx=ev.clientX,sy=ev.clientY,ox=e.offsetLeft,oy=e.offsetTop,dk=$('desk'),W=dk.clientWidth,H=dk.clientHeight,fx=fixedMode();e.classList.add('drag');
+  const mv=m=>{let x,y;const dx=m.clientX-sx,dy=m.clientY-sy;
+   if(fx){const minX=Math.min(0,ox),minY=Math.min(0,oy),maxX=Math.max(minX,dk.scrollLeft+W-60),maxY=Math.max(minY,dk.scrollTop+H-24);x=Math.max(minX,Math.min(maxX,ox+dx));y=Math.max(minY,Math.min(maxY,oy+dy))}
+   else{x=Math.max(-e.offsetWidth+60,Math.min(W-60,ox+dx));y=Math.max(0,Math.min(H-24,oy+dy))}
+   e.style.left=x+'px';e.style.top=y+'px'};
   const up=()=>{e.classList.remove('drag');t.removeEventListener('pointermove',mv);t.removeEventListener('pointerup',up);t.removeEventListener('pointercancel',up);storePos(id);saveLayout()};
   t.addEventListener('pointermove',mv);t.addEventListener('pointerup',up);t.addEventListener('pointercancel',up)});
- e.querySelectorAll('.rz').forEach(r=>r.addEventListener('pointerdown',ev=>{if(!wide())return;ev.preventDefault();ev.stopPropagation();r.setPointerCapture(ev.pointerId);
+ e.querySelectorAll('.rz').forEach(r=>r.addEventListener('pointerdown',ev=>{if(!wide()&&!fixedMode())return;ev.preventDefault();ev.stopPropagation();r.setPointerCapture(ev.pointerId);
   const d=r.dataset.d,sx=ev.clientX,sy=ev.clientY,x0=e.offsetLeft,y0=e.offsetTop,w0=e.offsetWidth,h0=e.offsetHeight;e.style.zIndex=++ZW;
   const mv=m=>{let x=x0,y=y0,w=w0,h=h0;const dx=m.clientX-sx,dy=m.clientY-sy;
    if(d.includes('e'))w=Math.max(MINW,w0+dx);if(d.includes('s'))h=Math.max(MINH,h0+dy);
    if(d.includes('w')){w=Math.max(MINW,w0-dx);x=x0+w0-w}if(d.includes('n')){h=Math.max(MINH,h0-dy);y=y0+h0-h}
+   if(fixedMode()){if(x<0){w=Math.max(MINW,x0+w0);x=0}if(y<0){h=Math.max(MINH,y0+h0);y=0}}
    place(e,[x,y,w,h])};
   const up=()=>{r.removeEventListener('pointermove',mv);r.removeEventListener('pointerup',up);r.removeEventListener('pointercancel',up);storePos(id);saveLayout()};
   r.addEventListener('pointermove',mv);r.addEventListener('pointerup',up);r.addEventListener('pointercancel',up)}));
  let rt=null;new ResizeObserver(()=>{if(e.classList.contains('hid'))return;clearTimeout(rt);rt=setTimeout(()=>{
   if(id==='w-map'&&Z){fit();const r=cur&&roomOf(cur.vnum);if(r&&$('follow').checked)focusRoom(r);draw()}
   if(id==='w-mm')drawMini(lastMini);if(id==='w-chat'){const c=$('chat');c.scrollTop=c.scrollHeight}},120)}).observe(e)});
-$('lay').onclick=()=>{LAY=JSON.parse(JSON.stringify(DEFLAY));try{localStorage.removeItem(LKEY)}catch(e){}applyLayout();saveLayout()};
+$('lay').onclick=resetLayout;
+$('fixLay').onchange=()=>setFixedMode($('fixLay').checked);
+$('fixLayRow').onclick=e=>e.stopPropagation();
 // окна из меню «Опции»: показать / скрыть
 document.querySelectorAll('#optm [data-w]').forEach(b=>b.onclick=()=>{const id=b.dataset.w,e=$(id);if(e.classList.contains('hid'))showWin(id);else{e.classList.add('hid');saveLayout()}});
 let _rz=null;addEventListener('resize',()=>{clearTimeout(_rz);_rz=setTimeout(tile,100)});
@@ -1679,7 +1795,7 @@ $('chgame').onchange=e=>{try{localStorage.setItem('chgame',e.target.checked?'1':
 // карта, которую игра печатает при «реж карт да»: прячем в окне игры (сервер вырезает её из потока), она рисуется в миникарте
 const setHM=()=>{try{localStorage.setItem('hidemap',$('hm').checked?'1':'0')}catch(x){}fetch('/api/hidemap?on='+($('hm').checked?1:0))};
 $('hm').onchange=()=>{setHM();saveWindowSetting('hidemap',$('hm').checked?'1':'0')};setHM();
-applyLayout();
+repairFixedLayout();applyLayout();
 let aliasDeck={profile:'',buttons:[],locked:false}, aliasChoices=new Map(), aliasEditing=-1;
 const aliasOverlay=$('aliasOverlay'), aliasButtons=$('aliasButtons'), aliasDialog=$('aliasButtonDialog');
 function aliasAction(route,data){
