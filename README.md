@@ -2,34 +2,34 @@
 
 Неофициальный графический клиент для МАД «Сфера Миров» (`sowmud.ru:5555`). В одном окне доступны текст игры, карта, движение, состояние группы и список мобов. Поддерживаются алиасы и триггеры в формате JMC, импорт профилей `.set` и отдельные окна для разных персонажей.
 
-## Скачать
+## Со встроенным Python — Windows x64
 
-Готовые полные архивы для Windows — все четыре шаблона профилей в одном архиве:
+Windows 10/11 x64, Python устанавливать не нужно. Архив полный — все четыре профиля; архивы по классам содержат один профиль.
 
-| Вариант | Что скачать |
-| --- | --- |
-| **Основной:** Windows 10/11 x64 со встроенным Python | [Pogonyaem-lysogo-1.6-Full-Windows-x64.zip](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Full-Windows-x64.zip) |
-| Без встроенного Python (нужен Python 3.10+ в PATH) | [Pogonyaem-lysogo-1.6-Full.zip](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Full.zip) |
+- [Полный архив](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Full-Windows-x64.zip)
+- [Друид](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Druid-Windows-x64.zip)
+- [Варвар](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Barbarian-Windows-x64.zip)
+- [Паладин](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Paladin-Windows-x64.zip)
+- [Некромант](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Necromancer-Windows-x64.zip)
+
+## Без встроенного Python
+
+Нужны Windows 10/11 x64, [Python 3.10 или новее](https://www.python.org/downloads/) в PATH и Microsoft Edge или Google Chrome. Дополнительные пакеты Python не нужны.
+
+- [Полный архив](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Full.zip)
+- [Друид](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Druid.zip)
+- [Варвар](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Barbarian.zip)
+- [Паладин](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Paladin.zip)
+- [Некромант](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Necromancer.zip)
+
+## Установка
 
 1. Распакуйте архив целиком в отдельную папку, например в «Документы».
-2. Запустите **`Запустить клиент.cmd`** для полного архива Windows x64 со встроенным Python или дважды щёлкните **`Погоняем лысого.vbs`** для полного архива без Python. Выберите один из четырёх шаблонов профиля или пункт `0` — он открывает выбор и создание профиля в окне браузера, где доступны **«+ Новый профиль»** с импортом `.set` JMC или новый пустой профиль.
+2. Запустите **`Запустить клиент.cmd`** для архива со встроенным Python или дважды щёлкните **`Погоняем лысого.vbs`** для архива без Python. Выберите один из четырёх шаблонов профиля или пункт `0` — он открывает выбор и создание профиля в окне браузера, где доступны **«+ Новый профиль»** с импортом `.set` JMC или новый пустой профиль.
 3. Нажмите **«Подключиться»** или **F12**. Введите свои логин и пароль и нажмите **«Сохранить и войти»**. В профиле **Палад** впишите также игровое имя персонажа.
 4. После входа в группу откройте **Опции → Группа** и нажмите **гр**. Проверьте, что в таблице есть ваша строка, видна позиция и понятно, кто рядом.
 
 Встроенный Python запускается из папки `runtime` и не конфликтует с системным. Для другого персонажа запустите клиент ещё раз и выберите другой профиль: клиент ищет свободный локальный порт в диапазоне `8765–8774`, а уже открытый профиль в списке помечен как занятый.
-
-## Отдельные сборки по классам
-
-Оставлены для совместимости, если нужен архив только с одним профилем:
-
-| Класс | Windows x64 со встроенным Python | Обычная сборка (нужен Python 3.10+) |
-| --- | --- | --- |
-| Друид | [Pogonyaem-lysogo-1.6-Druid-Windows-x64.zip](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Druid-Windows-x64.zip) | [Сборка «Друид»](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Druid.zip) |
-| Варвар | [Pogonyaem-lysogo-1.6-Barbarian-Windows-x64.zip](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Barbarian-Windows-x64.zip) | [Сборка «Барб»](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Barbarian.zip) |
-| Паладин | [Pogonyaem-lysogo-1.6-Paladin-Windows-x64.zip](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Paladin-Windows-x64.zip) | [Сборка «Палад»](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Paladin.zip) |
-| Некромант | [Pogonyaem-lysogo-1.6-Necromancer-Windows-x64.zip](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Necromancer-Windows-x64.zip) | [Сборка «Некр»](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-1.6-Necromancer.zip) |
-
-Для обычных архивов понадобятся Windows 10 или 11, [Python 3.10 или новее](https://www.python.org/downloads/) и Microsoft Edge или Google Chrome. При установке Python включите **Add python.exe to PATH**. Дополнительные пакеты Python не нужны.
 
 Клиент уже установлен: [Пакет обновления до 1.6](https://github.com/mezentsevanatoly-dev/pogonyaem-lysogo/releases/download/v1.6/Pogonyaem-lysogo-Update-1.6.zip).
 
